@@ -8,8 +8,8 @@ use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Capabilities, Config, Context, CreateKey,
     Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated,
-    Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Plugin,
-    PluginInfo, Sign, Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey,
+    Found, Health, ImportKey, JoinKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId,
+    Plugin, PluginInfo, Sign, Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey,
     Wrapped,
 };
 use kmipkit_plugin_check::{Outcome, check};
@@ -214,6 +214,9 @@ impl Backend for FarBackend {
         req: &WrapKey,
     ) -> Result<Wrapped, BackendError> {
         call!(self.wrap_key(ctx, id, key, req) WrapKeyRequest WrapKeyReply)
+    }
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        call!(self.join_key(ctx, req) JoinKeyRequest JoinKeyReply)
     }
     fn unwrap_key(&self, ctx: &Context<'_>, req: &UnwrapKey) -> Result<Created, BackendError> {
         call!(self.unwrap_key(ctx, req) UnwrapKeyRequest UnwrapKeyReply)

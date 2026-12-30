@@ -993,6 +993,67 @@ export const es: Help = {
       "Unique Identifier of the new object.",
       "El identificador del objeto nuevo.",
     ],
+    CreateSplitKey: [
+      "Makes a key in parts, or splits one the server has.",
+      "Crea una clave en partes, o parte una que ya tiene el servidor.",
+    ],
+    "CreateSplitKey.request.ObjectType": [
+      "Object Type to create: a split key.",
+      "Qué se crea: partes de una clave.",
+    ],
+    "CreateSplitKey.request.UniqueIdentifier": [
+      "Unique Identifier of the key to split; a new key is generated if absent.",
+      "El identificador de la clave que se parte. Si no se da, la clave es nueva.",
+    ],
+    "CreateSplitKey.request.SplitKeyParts": ["Split Key Parts: how many parts.", "Cuántas partes."],
+    "CreateSplitKey.request.SplitKeyThreshold": [
+      "Split Key Threshold: how many parts rebuild the key.",
+      "Cuántas partes hacen falta para tener la clave.",
+    ],
+    "CreateSplitKey.request.PrimeFieldSize": [
+      "Prime Field Size, a big integer, for the methods that use one.",
+      "Un número entero grande, para los métodos que lo usan.",
+    ],
+    "CreateSplitKey.request.Attributes": [
+      "Attributes of the parts.",
+      "Los atributos de las partes.",
+    ],
+    "CreateSplitKey.request.ProtectionStorageMasks": [
+      "Protection Storage Masks: the acceptable ways of protecting the new object in storage, any of which the server may use.",
+      "Las maneras aceptables de proteger el objeto nuevo donde se guarda: el servidor puede usar cualquiera de ellas.",
+    ],
+    "CreateSplitKey.response.UniqueIdentifier": [
+      "Unique Identifier of each part created.",
+      "El identificador de cada parte creada.",
+    ],
+    JoinSplitKey: [
+      "Rebuilds a key or a secret from its parts.",
+      "Crea la clave o el secreto que forman sus partes.",
+    ],
+    "JoinSplitKey.request.ObjectType": [
+      "Object Type to create from the parts.",
+      "Qué se crea con las partes.",
+    ],
+    "JoinSplitKey.request.UniqueIdentifier": [
+      "Unique Identifier of each part to join; at least the threshold.",
+      "El identificador de cada parte: al menos tantas como hacen falta.",
+    ],
+    "JoinSplitKey.request.SecretDataType": [
+      "Secret Data Type, when the parts form secret data.",
+      "El tipo de los datos secretos, si es eso lo que forman las partes.",
+    ],
+    "JoinSplitKey.request.Attributes": [
+      "Attributes of the new object.",
+      "Los atributos del objeto nuevo.",
+    ],
+    "JoinSplitKey.request.ProtectionStorageMasks": [
+      "Protection Storage Masks: the acceptable ways of protecting the new object in storage, any of which the server may use.",
+      "Las maneras aceptables de proteger el objeto nuevo donde se guarda: el servidor puede usar cualquiera de ellas.",
+    ],
+    "JoinSplitKey.response.UniqueIdentifier": [
+      "Unique Identifier of the new object.",
+      "El identificador del objeto nuevo.",
+    ],
     "@attributes.ActivationDate": [
       "Activation Date: when the object may begin to be used.",
       "Cuándo se puede empezar a usar el objeto.",
@@ -1299,6 +1360,22 @@ export const es: Help = {
     "TransparentECPublicKey.QString": [
       "Q String: the public point, as a Byte String.",
       "El punto público, como Byte String.",
+    ],
+    "SplitKey.SplitKeyParts": [
+      "Split Key Parts: how many parts the key was split into.",
+      "En cuántas partes está la clave.",
+    ],
+    "SplitKey.KeyPartIdentifier": [
+      "Key Part Identifier: which part this is.",
+      "Cuál de las partes es esta.",
+    ],
+    "SplitKey.SplitKeyThreshold": [
+      "Split Key Threshold: how many parts rebuild the key.",
+      "Cuántas partes hacen falta para tener la clave.",
+    ],
+    "SplitKey.PrimeFieldSize": [
+      "Prime Field Size, a big integer; only for the methods that use one.",
+      "Un número entero grande, solo para los métodos que lo usan.",
     ],
     "UsageLimits.UsageLimitsTotal": [
       "Usage Limits Total: the limit for the whole life of the object.",

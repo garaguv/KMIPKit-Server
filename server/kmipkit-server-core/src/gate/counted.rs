@@ -9,15 +9,15 @@ use kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated, ErrorKind,
-    Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign,
-    Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
+    Found, Health, ImportKey, JoinKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId,
+    Sign, Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 use crate::counts::{Done, SUCCESS};
 
 /// The functions of [`Backend`] that are counted: all but `capabilities`,
 /// which is asked once.
-const FUNCTIONS: [&str; 23] = [
+const FUNCTIONS: [&str; 24] = [
     "health",
     "describe_key",
     "destroy_key",
@@ -37,6 +37,7 @@ const FUNCTIONS: [&str; 23] = [
     "encapsulate",
     "decapsulate",
     "derive_key",
+    "join_key",
     "random",
     "list_keys",
     "find_key",
@@ -234,6 +235,10 @@ impl Backend for Counted {
         req: &DeriveKey<'_>,
     ) -> Result<Created, BackendError> {
         self.count("derive_key", || self.inner.derive_key(ctx, id, key, req))
+    }
+
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        self.count("join_key", || self.inner.join_key(ctx, req))
     }
 
     fn wrap_key(

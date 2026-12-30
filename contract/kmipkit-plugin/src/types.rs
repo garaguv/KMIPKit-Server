@@ -484,18 +484,26 @@ pub struct KeyFacts {
     /// The check value of the key, if the backend gives it: a few bytes by which two
     /// people see that they have the same key. Since 0.5.
     pub check_value: Option<CheckValue>,
-    /// What tells the bytes of this key from those of any other: **the same for two keys that have
-    /// the same bytes**, and another if they differ. 16 bytes or more. Since 0.5.
+    /// What tells this key from any other: **the same for two keys of one algorithm that have the
+    /// same bytes**, and another if they differ. 16 bytes or more. Since 0.5.
     ///
-    /// It is of the bytes alone: not of the object, the header, the algorithm nor the moment, nor of a key of
-    /// the backend that changes. The bits of parity of DES do not count. A digest does,
-    /// or a MAC under a key that is always the same; **a check value does not**, because two keys share one
-    /// of three bytes.
+    /// It is not of the object, the header nor the moment, nor of a key of the backend that changes. A digest
+    /// does, or what the key itself makes of a constant, or a MAC under a key that is always the same; **a check value
+    /// does not**, because two keys share one of three bytes.
+    ///
+    /// - **Of 3DES the bits of parity do not count**, and a key of 112 bits is that of 168 whose
+    ///   last part is its first: they encrypt alike.
+    /// - **Two algorithms may give the same bytes two fingerprints**, as a device does that makes it with
+    ///   the cipher of the key. Not if the backend derives by a method that takes the bytes
+    ///   whatever they are of: [`Hash`](crate::DeriveMethod::Hash), [`Hmac`](crate::DeriveMethod::Hmac),
+    ///   [`Hkdf`](crate::DeriveMethod::Hkdf), [`Pbkdf2`](crate::DeriveMethod::Pbkdf2) or
+    ///   a mode of NIST SP 800-108 with an HMAC. Then it is one for all, because one key would derive
+    ///   what the other keeps.
     ///
     /// The server asks for it to see that two objects are the same key, so that one does not
-    /// undo what the other keeps, and **shows it to nobody**. A backend that cannot say it leaves it empty: then the server
-    /// has the [`digests`](KeyFacts::digests), or else the check value, and takes for one two keys that share
-    /// it.
+    /// undo what the other keeps, and **shows it to nobody**. A backend that cannot say it leaves it
+    /// empty: then the server has the [`digests`](KeyFacts::digests), or else the check value, and takes
+    /// for one two keys that share it.
     pub fingerprint: Option<Vec<u8>>,
 }
 
@@ -1893,6 +1901,16 @@ impl Capabilities {
         })
     }
 
+    /// Whether this call is declared for a key like this.
+    pub fn declares_for(&self, call: Call, spec: &KeySpec) -> bool {
+        self.supports.iter().any(|support| {
+            support.call == call
+                && support.class.is_none_or(|class| class == spec.class)
+                && (support.algorithm.is_none() || support.algorithm == spec.algorithm)
+                && (support.lengths.is_empty() || support.lengths.contains(&spec.length_bits))
+        })
+    }
+
     /// Whether the backend derives with this method, by the function that the parameters say if it
     /// is a mode of NIST SP 800-108.
     pub fn derives_by(&self, method: DeriveMethod, parameters: &CryptographicParameters) -> bool {
@@ -2095,6 +2113,9 @@ pub enum Call {
     /// [`derive_key`](crate::Backend::derive_key). The class and the algorithm are those of the
     /// base, and the methods are in [`Capabilities::derives`]. Since 0.5.
     DeriveKey,
+    /// [`join_key`](crate::Backend::join_key). The class and the algorithm are those of the key
+    /// that is made, and of its parts. Since 0.5.
+    JoinKey,
 }
 
 /// A library of somebody else that a plugin has loaded.

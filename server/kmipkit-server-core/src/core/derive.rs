@@ -649,7 +649,12 @@ fn bytes_of_a_base(object: &Object, kept: &[Given], fingerprint: Option<&[u8]>) 
     if let Some(made_of) = attributes::made_of(kept) {
         return made_of.to_owned();
     }
-    match (fingerprint, digest, key_block::check_value(kept)) {
+    // The Digest of a key of 3DES is of its bits of parity too, which are not the key.
+    let check_value = key_block::check_value(kept);
+    let is_des = first!(kept, CryptographicAlgorithm)
+        .is_some_and(|named| named == CryptographicAlgorithm::TripleDes);
+    let digest = digest.filter(|_| !is_des || check_value.is_none());
+    match (fingerprint, digest, check_value) {
         (Some(all), ..) => hash_of_parts(&[b"fingerprint", all, whose.as_bytes()]),
         (_, Some(digest), _) => hash_of_parts(&[b"digest", digest, whose.as_bytes()]),
         (.., Some((method, value))) => {

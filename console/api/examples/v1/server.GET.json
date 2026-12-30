@@ -387,6 +387,22 @@
           "2.1",
           "3.0"
         ]
+      },
+      {
+        "name": "CreateSplitKey",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
+      },
+      {
+        "name": "JoinSplitKey",
+        "versions": [
+          "2.0",
+          "2.1",
+          "3.0"
+        ]
       }
     ],
     "object_types": [

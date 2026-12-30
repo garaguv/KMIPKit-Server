@@ -1,6 +1,6 @@
 # 0120. No split keys
 
-**Status:** Accepted · 2026-12-30. *Create Split Key*, *Join Split Key* and the object *Split Key* are not offered. It says what they need, for whoever takes it up again.
+**Status:** Replaced by [0121](0121-a-key-in-parts.md) · 2026-12-30. What it says of parts with several owners still holds. *Create Split Key*, *Join Split Key* and the object *Split Key* are not offered. It says what they need, for whoever takes it up again.
 
 ## Context
 

@@ -263,6 +263,7 @@ the data: it goes to the log of the server, and the client is told one thing.
 | What the facts say is what was asked, with the optional blocks that the backend adds, and no more exportable | 21 | `LosesAnOptionalBlock`, `ExportsMoreThanAsked` |
 | The check value of a key is its own, of a key of HMAC too | 21 | `WrongCheckValue`, `WrongHmacCheckValue`, `ExportsOtherBytes` |
 | The fingerprint of a key, if there is one, has 16 bytes or more, is the same when the key comes back, and is another for another key | 21 | `FingerprintsTheObject`, `FingerprintsAllAlike`, `ShortFingerprint` |
+| It is one for the same bytes in two algorithms, if the backend derives by a method that takes them as they are | 21 | `FingerprintsTheAlgorithm` |
 | A key block says no more of its key than the facts do | 21 | `AnotherHeaderInBlock` |
 | A key block that is asked for with a narrower mode of use says it, or is refused | 21 | `IgnoresTheModeAsked` |
 | The answer of `wrap_key` says what the key block does | 21 | `HidesWhatTheBlockSays` |
@@ -323,6 +324,23 @@ MACs of the check 13:
 - or, if it answers `UnsupportedParameters` to those, it is a key of the backend, and nobody knows it. Then the checker sees that the same is the same and another is another, and **not that it is what the standard says**.
 
 What is derived is seen in the clear, by its check value or by what it encrypts. The parity bits of a key of 3DES are not compared.
+
+## Keys that are made of their parts
+
+| Promise | Check | Proved by |
+|---|---|---|
+| The call is declared by a backend that hears what a key block says, as is a base of payments | 22, 23 | `JoinsWithNoHeaders` |
+| A part is made with its header, and its facts say which one it is | 23 | `HidesItsHeader`, `MakesAnotherHeader`, `ExportsMoreThanAsked` |
+| The key is the exclusive or of its parts | 23 | `JoinsWithoutTheLast`, `ExportsOtherBytes` |
+| Parts out of their place, one that is missing or twice, one of another usage and a whole key are refused, and leave no key | 23 | `JoinsAnything` |
+| Two parts with the same bytes are refused, by a backend that gives their fingerprint | 23 | `JoinsTwins` |
+| A part encrypts nothing | 23 | `UsesAPart` |
+| What is made of parts that were made to stay stays, and its facts say so | 23 | `FreesWhatIsJoined`, `SaysExtractable` |
+| A repeat makes no second one | 23 | `DuplicatesOnRepeat` |
+
+It is tried with three parts of a key of AES or of 3DES: with bytes that the checker brings in the clear, if the backend takes a part so; or, if not, with parts that the backend makes, and then
+the same parts have to give the same key, and two of them another. A key of 3DES is compared but for its bits of parity. **Said in a note, and not a fault**: two parts with the same bytes that are joined by a backend
+that gives no fingerprint, and a key of 3DES that comes to have the same key of DES twice. The server looks at the first.
 
 ## Errors, and what must not be shown
 

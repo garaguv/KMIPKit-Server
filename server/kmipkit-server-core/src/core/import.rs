@@ -300,6 +300,10 @@ impl Core {
             let why = "the Object Type is not that of the object";
             return Err(refusal(ResultReason::InvalidField, why));
         }
+        if object_type == ObjectType::SplitKey {
+            let why = "a part of a key is registered, and not imported";
+            return Err(refusal(ResultReason::FeatureNotSupported, why));
+        }
         few(request.attributes.len(), &self.settings)?;
         let (mut theirs, rest): (Vec<Given>, Vec<Given>) = (request.attributes.iter().cloned())
             .partition(|attribute| of_a_server(attribute, object_type));

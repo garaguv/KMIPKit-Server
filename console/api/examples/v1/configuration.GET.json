@@ -143,7 +143,9 @@
           "Deactivate",
           "Encapsulate",
           "Decapsulate",
-          "DeriveKey"
+          "DeriveKey",
+          "CreateSplitKey",
+          "JoinSplitKey"
         ],
         "console": "change",
         "users": [

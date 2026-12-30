@@ -11,11 +11,11 @@ use kmipkit_plugin::{
     AttributeChange, BackendError, Call, Capabilities, CheckMethod, CheckValue, CipherMac, Client,
     Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate,
     DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated,
-    ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage,
-    KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId,
-    OptionalBlock, PluginInfo, PseudorandomFunction, RequestId, Sign, Signed, StateChange, Step,
-    Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
-    WrapForm, WrapKey, WrapWith, Wrapped, kmipkit,
+    ErrorKind, Feature, Found, Health, ImportKey, JoinKey, KeyBlockHeader, KeyClass, KeyFacts,
+    KeyPage, KeyPart, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm,
+    Oaep, ObjectId, OptionalBlock, PluginInfo, PseudorandomFunction, RequestId, Sign, Signed,
+    StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified,
+    Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, kmipkit,
 };
 
 use crate::{
@@ -110,6 +110,7 @@ numbered! {
     Call {
         CreateKey ImportKey ExportKey Crypt Random ListKeys FindKey RefreshRef CreateKeyPair Sign
         Verify Mac VerifyMac Encapsulate Decapsulate WrapKey UnwrapKey DeriveKey
+        JoinKey
     }
     WrapForm { KeyBlock Rsa AsKept Pkcs8 }
     PseudorandomFunction { Hmac Cmac }
@@ -992,6 +993,38 @@ impl Carried for UnwrapWith {
                 UnwrapWith::Pkcs8 { id, key }
             }
         })
+    }
+}
+
+impl Carried for KeyPart {
+    type Message = proto::KeyPart;
+    fn write(self) -> Result<proto::KeyPart> {
+        Ok(proto::KeyPart {
+            id: Some(self.id.0),
+            key: Some(self.key.write()?),
+        })
+    }
+    fn read(message: proto::KeyPart) -> Result<Self> {
+        Ok(KeyPart {
+            id: ObjectId(need(message.id, "KeyPart.id")?),
+            key: read(message.key, "KeyPart.key")?,
+        })
+    }
+}
+
+impl Carried for JoinKey {
+    type Message = proto::JoinKey;
+    fn write(self) -> Result<proto::JoinKey> {
+        Ok(proto::JoinKey {
+            new: Some(self.new.write()?),
+            parts: write_all(self.parts)?,
+        })
+    }
+    fn read(message: proto::JoinKey) -> Result<Self> {
+        Ok(JoinKey::new(
+            read(message.new, "JoinKey.new")?,
+            read_all(message.parts)?,
+        ))
     }
 }
 

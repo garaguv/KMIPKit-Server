@@ -36,13 +36,14 @@ use kmipkit::protocol::attributes::{
     X509CertificateSubject,
 };
 use kmipkit::protocol::objects::{
-    CertificateRequest, KeyBlock, KeyMaterial, KeyValue, KeyWrappingData, ManagedObject, SecretData,
+    CertificateRequest, KeyBlock, KeyMaterial, KeyValue, KeyWrappingData, ManagedObject,
+    SecretData, SplitKey,
 };
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CertificateRequestType, CertificateType, CryptographicAlgorithm, DigitalSignatureAlgorithm,
     Enumeration, HashingAlgorithm, KeyCompressionType, KeyFormatType, ObjectType, RecommendedCurve,
-    ResultReason, SecretDataType, Tag,
+    ResultReason, SecretDataType, SplitKeyMethod, Tag,
 };
 use kmipkit::ttlv::{self, Ttlv, Value};
 use kmipkit::{Secret, Version};
@@ -55,6 +56,7 @@ use openssl::x509::{GeneralName, GeneralNameRef, X509, X509NameRef, X509Req};
 use super::attributes::{KEPT_AS, is_public};
 use super::catalogue_refusal;
 use super::operations::refusal;
+use super::split;
 use crate::door::Call;
 
 mod keys;
@@ -162,9 +164,67 @@ fn is_wrapped(block: &KeyBlock) -> bool {
     block.key_wrapping_data.is_some() || matches!(block.key_value, Some(KeyValue::Wrapped(_)))
 }
 
+/// A part of a key, which comes wrapped or not at all: no part is ever here.
+fn part_come(part: &SplitKey) -> Result<Brought, Refusal> {
+    let parts = part.split_key_parts;
+    split::may_be(
+        part.split_key_method,
+        (parts, part.split_key_threshold),
+        part.prime_field_size.is_some(),
+    )?;
+    if !(1..=parts).contains(&part.key_part_identifier) {
+        let why = "the Key Part Identifier is from 1 to the Split Key Parts";
+        return Err(refusal(ResultReason::InvalidField, why));
+    }
+    let block = &part.key_block;
+    let Some(KeyValue::Wrapped(bytes)) = &block.key_value else {
+        return Err(not_yet("a part of a key comes wrapped, in a key block"));
+    };
+    if block.key_format_type != KeyFormatType::Raw {
+        return Err(format_not_taken(block, "a wrapped part of a key"));
+    }
+    let mut said = said_by(block);
+    said.extend(split::of_a_part(part.key_part_identifier, parts));
+    Ok(Brought {
+        object_type: ObjectType::SplitKey,
+        shell: Vec::new(),
+        secret: None,
+        wrapped: Some(bytes.to_vec()),
+        format: Some(block.key_format_type),
+        said,
+    })
+}
+
+/// The shell of a part of a key: which one it is, of how many.
+pub(super) fn shell_of_a_part(
+    (number, parts): (i32, i32),
+    algorithm: Enumerated<CryptographicAlgorithm>,
+    bits: i32,
+) -> Option<Vec<u8>> {
+    let part = SplitKey {
+        split_key_parts: parts,
+        key_part_identifier: number,
+        split_key_threshold: parts,
+        split_key_method: SplitKeyMethod::Xor.into(),
+        prime_field_size: None,
+        key_block: KeyBlock {
+            key_format_type: KeyFormatType::Raw.into(),
+            key_compression_type: None,
+            key_value: None,
+            cryptographic_algorithm: Some(algorithm),
+            cryptographic_length: Some(bits),
+            key_wrapping_data: None,
+        },
+    };
+    shell_of(&ManagedObject::SplitKey(part)).ok()
+}
+
 /// A key that came wrapped: all that is known of it before it is opened is what is said
 /// beside it. `None`: the object is not one that this server unwraps.
 fn come_wrapped(object: &ManagedObject) -> Result<Option<Brought>, Refusal> {
+    if let ManagedObject::SplitKey(part) = object {
+        return part_come(part).map(Some);
+    }
     let (ManagedObject::SymmetricKey(block) | ManagedObject::PrivateKey(block)) = object else {
         return Ok(None);
     };
@@ -205,6 +265,7 @@ pub(super) fn wrapped(
             block
         }
         ManagedObject::PrivateKey(block) => block,
+        ManagedObject::SplitKey(part) => &mut part.key_block,
         _ => return Err(failed()),
     };
     block.key_value = Some(KeyValue::Wrapped(Secret::new(bytes)));

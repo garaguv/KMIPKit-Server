@@ -71,6 +71,7 @@ fuzz_target!(|data: &[u8]| {
         "Encapsulate": EncapsulateRequest EncapsulateReply,
         "Decapsulate": DecapsulateRequest DecapsulateReply,
         "DeriveKey": DeriveKeyRequest DeriveKeyReply,
+        "JoinKey": JoinKeyRequest JoinKeyReply,
         "WrapKey": WrapKeyRequest WrapKeyReply,
         "UnwrapKey": UnwrapKeyRequest UnwrapKeyReply,
         "Random": RandomRequest RandomReply,

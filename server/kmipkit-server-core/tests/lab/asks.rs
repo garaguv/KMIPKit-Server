@@ -6,15 +6,16 @@ use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::protocol::objects::PasswordCredential;
 use kmipkit::protocol::objects::{Certificate, KeyBlock};
 use kmipkit::protocol::operations::{
-    CertifyRequest, CreateCredentialRequest, CreateGroupRequest, CreateUserRequest,
-    DeactivateRequest, DecapsulateRequest, DecryptRequest, DerivationParameters, DeriveKeyRequest,
-    EncapsulateRequest, EncryptRequest, EncryptResponse, ExportRequest, GetUsageAllocationRequest,
-    HashRequest, MacRequest, MacResponse, MacVerifyRequest, ReCertifyRequest, RngRetrieveRequest,
+    CertifyRequest, CreateCredentialRequest, CreateGroupRequest, CreateSplitKeyRequest,
+    CreateSplitKeyResponse, CreateUserRequest, DeactivateRequest, DecapsulateRequest,
+    DecryptRequest, DerivationParameters, DeriveKeyRequest, EncapsulateRequest, EncryptRequest,
+    EncryptResponse, ExportRequest, GetUsageAllocationRequest, HashRequest, JoinSplitKeyRequest,
+    MacRequest, MacResponse, MacVerifyRequest, ReCertifyRequest, RngRetrieveRequest,
     RngSeedRequest, SignRequest, SignResponse, SignatureVerifyRequest, ValidateRequest,
 };
 use kmipkit::spec::{
     BlockCipherMode, CertificateType, CredentialType, DerivationMethod, HashingAlgorithm,
-    UsageLimitsUnit,
+    SplitKeyMethod, UsageLimitsUnit,
 };
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::{Padding, Rsa};
@@ -253,6 +254,46 @@ pub fn derive(id: &str, version: Version, more: Vec<Attribute>) -> RequestBatchI
         attributes: [key_attributes(), more].concat(),
     };
     RequestBatchItem::new(Operation::DeriveKey, request.encode(version).unwrap())
+}
+
+/// *Create Split Key*, of two parts.
+pub fn split(version: Version, more: Vec<Attribute>) -> RequestBatchItem {
+    let request = CreateSplitKeyRequest {
+        object_type: ObjectType::SplitKey.into(),
+        unique_identifier: None,
+        split_key_parts: 2,
+        split_key_threshold: 2,
+        split_key_method: SplitKeyMethod::Xor.into(),
+        prime_field_size: None,
+        attributes: [key_attributes(), more].concat(),
+        protection_storage_masks: None,
+    };
+    RequestBatchItem::new(Operation::CreateSplitKey, request.encode(version).unwrap())
+}
+
+/// Two parts of a key, in use.
+fn parts(lab: &Lab) -> Vec<String> {
+    let version = Version::V2_1;
+    let made = lab.one("lab", version, split(version, come())).unwrap();
+    let made = CreateSplitKeyResponse::decode(&made, version).unwrap();
+    let ids = made.unique_identifiers.into_iter().map(|id| match id {
+        Identifier::Id(id) => id,
+        other => panic!("not an identifier: {other:?}"),
+    });
+    ids.collect()
+}
+
+/// *Join Split Key*.
+pub fn join(parts: &[String], version: Version, more: Vec<Attribute>) -> RequestBatchItem {
+    let ids = parts.iter().map(|id| Identifier::Id(id.clone()));
+    let request = JoinSplitKeyRequest {
+        object_type: ObjectType::SymmetricKey.into(),
+        unique_identifiers: ids.collect(),
+        secret_data_type: None,
+        attributes: Some(more),
+        protection_storage_masks: None,
+    };
+    RequestBatchItem::new(Operation::JoinSplitKey, request.encode(version).unwrap())
 }
 
 fn described(lab: &Lab) -> String {
@@ -605,6 +646,14 @@ pub const ASKS: &[Ask] = &[
     ask!(DeriveKey, "born Active", |lab, v| {
         derive(&derives(lab), v, come())
     }),
+    ask!(CreateSplitKey, "of two parts", |_, v| split(v, vec![])),
+    ask!(CreateSplitKey, "of two parts, born Active", |_, v| {
+        split(v, come())
+    }),
+    ask!(JoinSplitKey, "", |lab, v| join(&parts(lab), v, vec![])),
+    ask!(JoinSplitKey, "born Active", |lab, v| {
+        join(&parts(lab), v, come())
+    }),
     ask!(ReCertify, "", |lab, v| {
         // Where no authority is there is none to renew, and it is refused alike.
         let old = lab.certify(&authority::of_public(&pair(lab).1, vec![subject()]));
@@ -659,7 +708,7 @@ pub fn slot_name(slot: usize) -> String {
 
 /// The calls to a plugin, as the messages name them. A fuzzer names one by
 /// its place here.
-pub const CALLS: [&str; 27] = [
+pub const CALLS: [&str; 28] = [
     "Greet",
     "Open",
     "Close",
@@ -687,6 +736,7 @@ pub const CALLS: [&str; 27] = [
     "WrapKey",
     "UnwrapKey",
     "DeriveKey",
+    "JoinKey",
 ];
 
 /// Every text of a message.

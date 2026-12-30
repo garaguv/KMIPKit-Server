@@ -315,7 +315,8 @@ fn all(run: &mut Run<'_>) -> Checked {
             stays_kept(run, what, &kept, wrapped)?;
         }
     }
-    in_pkcs8(run, &key)
+    in_pkcs8(run, &key)?;
+    of_two_algorithms(run)
 }
 
 /// A key that was made to stay does not leave because it went out as the backend keeps it and
@@ -349,6 +350,43 @@ fn is_one_key(one: &Kept, other: &Kept) -> Checked {
              the object"
         );
     }
+    Ok(())
+}
+
+/// The same bytes as a key of AES and as one of HMAC have one fingerprint, if the backend derives by
+/// a method that takes them as either: what one derives, the other would.
+fn of_two_algorithms(run: &mut Run<'_>) -> Checked {
+    let hash = CryptographicParameters::new().hashing_algorithm(HashingAlgorithm::Sha256);
+    let mut methods = run.capabilities.derives.iter();
+    let asks = methods
+        .any(|method| method.takes_any_bytes(&hash) && run.capabilities.derives_by(*method, &hash));
+    let hmac = CryptographicAlgorithm::HmacSha256;
+    let specs = [CryptographicAlgorithm::Aes, hmac];
+    let specs = specs.map(|of| KeySpec::new(KeyClass::Symmetric, Some(of.into()), 256));
+    if !asks
+        || !specs
+            .iter()
+            .all(|spec| run.declares_for(Call::ImportKey, spec))
+    {
+        return Ok(());
+    }
+    let mut seen = Vec::new();
+    for spec in &specs {
+        let id = run.id();
+        let bytes = Material::clear(KeyClass::Symmetric, pattern(32));
+        let (_, answer) =
+            run.ask_each_way(&run.ctx(), &id, (Call::ImportKey, spec), true, Some(&bytes));
+        let Ok(created) = answer else {
+            return Ok(());
+        };
+        run.made.push((id, created.key));
+        seen.push(created.facts.fingerprint);
+    }
+    ensure!(
+        seen[0] == seen[1],
+        "the same bytes have two fingerprints as a key of AES and as one of HMAC, and the backend \
+         derives by a method that takes them as either"
+    );
     Ok(())
 }
 

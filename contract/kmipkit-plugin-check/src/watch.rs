@@ -15,7 +15,7 @@ use kmipkit_plugin::kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated, Found, Health,
-    ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
+    ImportKey, JoinKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed,
     StateChange, ToSign, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
@@ -393,6 +393,10 @@ impl Backend for Watched {
         req: &DeriveKey<'_>,
     ) -> Result<Created, BackendError> {
         self.seen("derive_key", self.inner.derive_key(ctx, id, key, req))
+    }
+
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        self.seen("join_key", self.inner.join_key(ctx, req))
     }
 
     fn wrap_key(

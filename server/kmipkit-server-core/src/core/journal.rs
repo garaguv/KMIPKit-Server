@@ -274,27 +274,61 @@ impl Core {
         objects: impl FnOnce(&Created) -> Result<Vec<Object>, &'static str>,
         beside: impl Fn(&mut dyn Transaction) -> Result<(), StoreError>,
     ) -> Result<(), Refusal> {
+        let mut make = Some(make);
+        self.journal_create_all(
+            asked,
+            std::slice::from_ref(making),
+            |_, backend, context| match make.take() {
+                Some(make) => make(backend, context),
+                None => Err(BackendError::new(
+                    ErrorKind::Internal,
+                    "it was made already",
+                )),
+            },
+            |created| objects(&created[0]),
+            beside,
+        )
+    }
+
+    /// The same, of several keys, which are all kept or none is: a row of the journal for each, that are
+    /// opened together and end together with the objects. `make` is told which one, and they are
+    /// made one after the other within the time of one call.
+    pub(super) fn journal_create_all(
+        &self,
+        asked: &Asked<'_>,
+        all: &[Making<'_>],
+        mut make: impl FnMut(usize, &dyn Backend, &Context<'_>) -> Result<Created, BackendError>,
+        objects: impl FnOnce(&[Created]) -> Result<Vec<Object>, &'static str>,
+        beside: impl Fn(&mut dyn Transaction) -> Result<(), StoreError>,
+    ) -> Result<(), Refusal> {
         let deadline = self.deadline();
-        let (id, label) = (making.id, making.label());
+        let (id, label) = (all[0].id, all[0].label());
 
         // 1. The intention. If it is not saved the backend is not called.
         let open = |tx: &mut dyn Transaction| {
-            tx.journal_open(asked.tenant, id, making.label, making.kind, self.owned())
+            let open = |making: &Making<'_>| {
+                let (id, label, kind) = (making.id, making.label, making.kind);
+                tx.journal_open(asked.tenant, id, label, kind, self.owned())
+            };
+            all.iter().map(open).collect::<Result<Vec<_>, _>>()
         };
         let (_working, opened) = loop {
             // Of a new object it is this thread's at once. That of an Import
             // may be there, with an operation at it.
-            let working = self.work_on(asked.tenant, id);
+            let working = all.iter().map(|one| self.work_on(asked.tenant, one.id));
+            let working: Option<Vec<_>> = working.collect();
             let opened = match working {
                 None => Saved::No(StoreError::Busy),
                 Some(_) => self.save(
                     |tx| {
-                        let row = open(tx)?;
-                        tx.audit(asked.tenant, &[asked.line(id, None)])?;
-                        Ok(row)
+                        let rows = open(tx)?;
+                        let lines: Vec<_> =
+                            all.iter().map(|one| asked.line(one.id, None)).collect();
+                        tx.audit(asked.tenant, &lines)?;
+                        Ok(rows)
                     },
                     |tx, _| open(tx).map(drop),
-                    |tx, row| Ok(open_row(tx, asked.tenant, id)? == Some(*row)),
+                    |tx, rows| Ok(open_row(tx, asked.tenant, id)? == rows.first().copied()),
                 ),
             };
             match opened {
@@ -305,8 +339,8 @@ impl Core {
                 opened => break (working, opened),
             }
         };
-        let row = match opened {
-            Saved::Yes(row) => row,
+        let rows = match opened {
+            Saved::Yes(rows) => rows,
             Saved::No(error @ (StoreError::Busy | StoreError::NoTenant)) => {
                 let refused = match error {
                     StoreError::NoTenant => no_tenant(),
@@ -328,29 +362,58 @@ impl Core {
         // long.
         let deadline = self.deadline();
         let context = asked.context(deadline);
-        let made = self.gate.call(deadline, |backend| make(backend, &context));
-        let created = match made {
-            Ok(created) => created,
-            Err(error) => {
-                let refused = self.backend_failed(asked, id, row, &error, true);
-                let why = self.not_of_that_length(making, &error);
-                let message = why.unwrap_or(refused.message);
-                return Err(Refusal::new(refused.reason, message));
+        let mut created: Vec<Created> = Vec::new();
+        // How many times this request has written each row since it opened it.
+        let mut written = Vec::new();
+        for (at, making) in all.iter().enumerate() {
+            let made = self
+                .gate
+                .call(deadline, |backend| make(at, backend, &context));
+            let refused = match made {
+                Err(error) => {
+                    let refused = self.backend_failed(asked, making.id, rows[at], &error, true);
+                    let why = self.not_of_that_length(making, &error);
+                    let message = why.unwrap_or(refused.message);
+                    Refusal::new(refused.reason, message)
+                }
+                Ok(one) => {
+                    let tells = !making.told.is_empty() && self.keeps_state();
+                    let told = match tells {
+                        true => self.tell_new(asked, &context, making, rows[at], &one.key),
+                        false => Ok(()),
+                    };
+                    match told {
+                        Ok(()) => {
+                            created.push(one);
+                            written.push(u32::from(tells));
+                            continue;
+                        }
+                        Err(refused) => refused,
+                    }
+                }
+            };
+            // Those before it are undone, and those after it never were.
+            let why = "another key of the same request was not made";
+            for (at, made) in created.iter().enumerate() {
+                self.undo_now(asked, &all[at], (rows[at], written[at]), &made.key, why);
+            }
+            for (making, row) in all.iter().zip(&rows).skip(at + 1) {
+                self.never_made(asked, making.id, *row, why);
+            }
+            return Err(refused);
+        }
+        let undo_all = |why: &str| {
+            for (at, made) in created.iter().enumerate() {
+                self.undo_now(asked, &all[at], (rows[at], written[at]), &made.key, why);
             }
         };
-        // How many times this request has written its row since it opened it.
-        let mut written = 0;
-        if !making.told.is_empty() && self.keeps_state() {
-            self.tell_new(asked, &context, making, row, &created.key)?;
-            written = 1;
-        }
 
-        // 3. The object, the result and the end of the row, together.
+        // 3. The objects, the result and the end of the rows, together.
         let objects = match objects(&created) {
             Ok(objects) => objects,
             Err(why) => {
                 log::error!("request {}: the backend: {why}", asked.correlation);
-                self.undo_now(asked, making, (row, written), &created.key, why);
+                undo_all(why);
                 return Err(catalogue_refusal("the backend made what is not kept"));
             }
         };
@@ -358,24 +421,33 @@ impl Core {
             .iter()
             .map(|object| asked.line(&object.id, Some(outcome(None))))
             .collect();
+        let close = |tx: &mut dyn Transaction| {
+            let mut rows = rows.iter();
+            rows.try_for_each(|row| tx.journal_close(asked.tenant, *row, JournalEnd::Done, None))
+        };
         let saved = loop {
             let saved = self.save(
                 |tx| {
-                    still_ours(tx, (asked.tenant, id), row, written)?;
+                    for (at, making) in all.iter().enumerate() {
+                        still_ours(tx, (asked.tenant, making.id), rows[at], written[at])?;
+                    }
                     beside(tx)?;
-                    if let (Some(_), [object]) = (making.label, &objects[..]) {
+                    if let (Some(_), [object]) = (all[0].label, &objects[..]) {
                         // First: the key it replaces has a row of its own.
-                        tx.journal_close(asked.tenant, row, JournalEnd::Done, None)?;
+                        close(tx)?;
                         return self.put(tx, asked, object);
                     }
                     for object in &objects {
                         tx.insert_object(asked.tenant, object)?;
                     }
                     tx.audit(asked.tenant, &lines)?;
-                    tx.journal_close(asked.tenant, row, JournalEnd::Done, None)?;
+                    close(tx)?;
                     Ok(None)
                 },
-                |tx, _| self.hold(tx, asked.tenant, row),
+                |tx, _| {
+                    let mut rows = rows.iter();
+                    rows.try_for_each(|row| self.hold(tx, asked.tenant, *row))
+                },
                 |tx, _| {
                     let stored = tx.object(asked.tenant, id)?;
                     Ok(stored.is_some_and(|stored| stored.object.label() == label))
@@ -402,8 +474,7 @@ impl Core {
                 );
                 // The backend has a key the catalogue does not know. It
                 // is destroyed now, while its reference is in hand.
-                let why = format!("the catalogue did not save the object: {error}");
-                self.undo_now(asked, making, (row, written), &created.key, &why);
+                undo_all(&format!("the catalogue did not save the object: {error}"));
                 Err(match error {
                     // Another object took a name of this one since the
                     // request looked (`store`, rule 7).
@@ -430,6 +501,24 @@ impl Core {
                     "the catalogue failed while it saved the object",
                 ))
             }
+        }
+    }
+
+    /// Ends the row of a key that the backend was never asked for. If it cannot, the task finds no key, and
+    /// ends it.
+    fn never_made(&self, asked: &Asked<'_>, id: &ObjectId, row: JournalId, why: &str) {
+        let line = asked.line(id, Some(format!("failed: {why}")));
+        let ended = self.change(|tx| {
+            still_ours(tx, (asked.tenant, id), row, 0)?;
+            tx.journal_close(asked.tenant, row, JournalEnd::Failed, Some(why))?;
+            tx.audit(asked.tenant, std::slice::from_ref(&line))
+        });
+        if let Err(error) = ended {
+            log::warn!(
+                "request {}: the row of {} stays open: {error}",
+                asked.correlation,
+                id.0
+            );
         }
     }
 

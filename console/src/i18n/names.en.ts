@@ -22,6 +22,7 @@ export const en = {
     "call.ExportKey": "Gives the material of a key",
     "call.FindKey": "Finds the keys that have a label",
     "call.ImportKey": "Keeps a key that was made elsewhere",
+    "call.JoinKey": "Makes a key of its parts",
     "call.ListKeys": "Lists the keys it has",
     "call.Mac": "Makes a MAC",
     "call.Random": "Gives random bytes",

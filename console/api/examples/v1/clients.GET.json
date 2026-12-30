@@ -127,7 +127,9 @@
         "Deactivate",
         "Encapsulate",
         "Decapsulate",
-        "DeriveKey"
+        "DeriveKey",
+        "CreateSplitKey",
+        "JoinSplitKey"
       ],
       "process_with_keys": [],
       "wrapped_keys": [],

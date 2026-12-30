@@ -255,7 +255,7 @@ struct kmipkit_call {
     /* The answer of `capabilities`. */
     void (*capabilities)(kmipkit_call *call, const kmipkit_capabilities *capabilities);
     /* The answer of `create_key`, `import_key`, `create_key_pair`,
-     * `encapsulate`, `decapsulate`, `unwrap_key` and `derive_key`: the reference of the new key and its
+     * `encapsulate`, `decapsulate`, `unwrap_key`, `derive_key` and `join_key`: the reference of the new key and its
      * facts. The reference has from 1 byte to
      * 64 KiB, is good for ever, and its first byte is the version of its
      * format. */
@@ -345,7 +345,9 @@ enum {
     KMIPKIT_CALL_UNWRAP_KEY = 17,
     /* Its class and its algorithm are those of the base, and the methods are in
      * `derives`. */
-    KMIPKIT_CALL_DERIVE_KEY = 18
+    KMIPKIT_CALL_DERIVE_KEY = 18,
+    /* Its class and its algorithm are those of the key that is made. */
+    KMIPKIT_CALL_JOIN_KEY = 19
 };
 
 /* How a key is derived from another, the base. What each takes is beside
@@ -631,10 +633,12 @@ struct kmipkit_facts {
     /* Its check value, and how it was made: KMIPKIT_CHECK_. 0: you give none. */
     uint32_t check_method;
     kmipkit_bytes check_value;
-    /* What tells the bytes of this key from those of any other: the same for two keys
-     * with the same bytes, but for the parity of DES, whatever their objects, their headers and
-     * the moment. 16 bytes or more: a digest, or a MAC under a key that never changes, and never a check
-     * value. The server shows it to nobody. Null: you cannot say it. */
+    /* What tells this key from any other: the same for two keys of one algorithm with the same
+     * bytes, whatever their objects, their headers and the moment. 16 bytes or more: a digest,
+     * or what the key makes of a constant, and never a check value. Of 3DES the parity does
+     * not count, and K1 K2 is K1 K2 K1. If you derive with KMIPKIT_DERIVE_HASH, HMAC, HKDF, PBKDF2 or
+     * a mode of SP 800-108 with an HMAC, it is one for all the algorithms. The server shows
+     * it to nobody. Null: you cannot say it. */
     kmipkit_bytes fingerprint;
 };
 
@@ -850,6 +854,24 @@ typedef struct kmipkit_derivation {
     kmipkit_bytes public_key;
 } kmipkit_derivation;
 
+/* A part of a key, which is a key of the backend. Since the contract 0.5. */
+typedef struct kmipkit_key_part {
+    const char *id;
+    kmipkit_bytes key;
+} kmipkit_key_part;
+
+/* Of `join_key`: the new key is the exclusive or of its parts. Since the contract 0.5.
+ *
+ * The `version_number` of the header of a part says which one it is, from "c1" to "c9", and its
+ * `usage` is 0: a part does nothing but to be joined and to leave in a key block. */
+typedef struct kmipkit_joining {
+    size_t size;
+    const kmipkit_new_key *new_key;
+    /* From 2 to 9: the first is "c1", the second "c2", and so on. */
+    const kmipkit_key_part *parts;
+    size_t parts_count;
+} kmipkit_joining;
+
 /* --- The table ------------------------------------------------------------- */
 
 /* Each function returns KMIPKIT_OK or a KMIPKIT_ERROR_, but for `close` and
@@ -948,6 +970,13 @@ typedef struct kmipkit_plugin {
      * that has the same key of DES twice. */
     uint32_t (*derive_key)(void *backend, kmipkit_call *call, const char *id, kmipkit_bytes key,
                            const kmipkit_derivation *request);
+    /* Answers with `call->created`. The parts come in their order, "c1" first, and have the
+     * algorithm, the length, the usage, the mode of use and the exportability of the new
+     * key, whose version is "00" and which may have optional blocks of yours. If not, or if
+     * you see that two have the same bytes or that the new key is of 3DES with the same key of DES
+     * twice, KMIPKIT_ERROR_BAD_PARAMETERS, and nothing is made. If a part was made to stay, so
+     * is the new key. */
+    uint32_t (*join_key)(void *backend, kmipkit_call *call, const kmipkit_joining *request);
 } kmipkit_plugin;
 
 /* The first fields of the table: `{ KMIPKIT_PLUGIN_INIT, "acme", ... }` */

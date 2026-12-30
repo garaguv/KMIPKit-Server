@@ -240,6 +240,11 @@ whatever is wrong with it, and leaves no key.
 `derive_key` makes a key too: answer with `call->created`, and never with its bytes. The table of what each method takes is
 beside `kmipkit_derivation`, in the header. [`contract.md`](contract.md#keys-that-are-derived) has what to refuse.
 
+### Keys in parts
+
+`join_key` makes a key of others that you have, in the order of `kmipkit_joining`: answer with `call->created`. A part is a key whose `version_number` is from `c1` to `c9`, that `create_key` made or that came in a key block.
+[`contract.md`](contract.md#keys-in-parts) has what they are and what to refuse.
+
 ### Wrapped keys
 
 `wrap_key` answers with `call->wrapped`: the wrapped key and, if it is a key block, the header it has.
@@ -353,7 +358,7 @@ the sanitizers are for.
 - A library made for a newer contract than that of the program is not loaded: use the
   program that came with the header.
 - The contract is version 0.5, and while it begins with 0 a new version may ask for
-  changes. 0.5 has three functions more at the end of the table, `wrap_key`, `unwrap_key` and `derive_key`, fields more
+  changes. 0.5 has four functions more at the end of the table, `wrap_key`, `unwrap_key`, `derive_key` and `join_key`, fields more
   at the end of `kmipkit_new_key`, of `kmipkit_facts` and of `kmipkit_capabilities`, and an answer more
   in `kmipkit_call` ([`contract.md`](contract.md#what-05-brought)). 0.4 has fields more at the end of `kmipkit_new_key`, of `kmipkit_facts` and of
   `kmipkit_capabilities`: how a new key is going to be used, the way it was made for, and

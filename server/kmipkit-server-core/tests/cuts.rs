@@ -293,7 +293,8 @@ fn cut_each(kinds: &[&str]) {
                 mirrored(lab);
                 lab.cuts.next(steps.calls.last().unwrap(), left.clone());
                 let told = Some(lab.one("lab", version, item).is_ok());
-                assert_eq!(lab.phases().last().unwrap(), "open", "{name}");
+                // Of several keys, those after the one that was cut were never made.
+                assert_eq!(open(&lab.phases()), 1, "{name}");
                 lab.later(1000);
                 lab.store.fail_at(0);
                 lab.cuts.calls();

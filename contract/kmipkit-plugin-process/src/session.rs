@@ -226,6 +226,11 @@ impl Session {
                     backend.derive_key(ctx, &id, &key, &req.as_derive_key())
                 })
             }
+            "JoinKey" => {
+                call!(Changes JoinKeyRequest JoinKeyReply, |backend, ctx, req| {
+                    backend.join_key(ctx, &req)
+                })
+            }
             "WrapKey" => {
                 call!(Gives WrapKeyRequest WrapKeyReply, |backend, ctx, id, key, req| {
                     backend.wrap_key(ctx, &id, &key, &req)

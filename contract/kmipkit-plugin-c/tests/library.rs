@@ -17,10 +17,10 @@ use kmipkit_plugin::{
     AttributeChange, Backend, CONTRACT, Call, CheckMethod, CheckValue, CipherMac, Client, Config,
     Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey, DeriveMethod,
     DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
-    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac,
-    Maced, Material, Oaep, ObjectId, OptionalBlock, Plugin, PseudorandomFunction, Sign, Signed,
-    StateChange, Step, Storage, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verified, Verify,
-    VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
+    Health, ImportKey, JoinKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyPart, KeyRef,
+    KeySpec, Listing, Mac, Maced, Material, Oaep, ObjectId, OptionalBlock, Plugin,
+    PseudorandomFunction, Sign, Signed, StateChange, Step, Storage, StreamRef, ToSign, UnwrapKey,
+    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
 };
 
 const SETTINGS: &str = "{\"a\": \"ñ\"}";
@@ -196,6 +196,7 @@ fn what_the_backend_says_of_itself() {
         Call::WrapKey,
         Call::UnwrapKey,
         Call::DeriveKey,
+        Call::JoinKey,
     ];
     assert_eq!(calls, every);
     let first = &can.supports[0];
@@ -467,6 +468,16 @@ fn the_calls_that_share_a_secret() {
     let mut request = DeriveKey::new(other(), DeriveMethod::Agree, no, b"");
     request.public_key = Some(b"public");
     let done = backend.derive_key(none, &id("none"), key, &request);
+    assert_eq!(done.unwrap(), created(facts_none()));
+
+    let part = |name: &str, key: &[u8]| KeyPart {
+        id: id(name),
+        key: KeyRef(key.to_vec()),
+    };
+    let parts = vec![part("one", b"first"), part("two", b"second")];
+    let done = backend.join_key(all, &JoinKey::new(secret(), parts.clone()));
+    assert_eq!(done.unwrap(), created(facts_all()));
+    let done = backend.join_key(none, &JoinKey::new(other(), parts));
     assert_eq!(done.unwrap(), created(facts_none()));
 }
 

@@ -4,7 +4,7 @@
 
 ## Context
 
-KMIP has nine types of object for keys, certificates and secrets, and the server kept six. Of the others, a *Split Key* waits for the operations that make and join it, which [0120](0120-no-split-keys.md) leaves out. The
+KMIP has nine types of object for keys, certificates and secrets, and the server kept six. Of the others, a *Split Key* waits for the operations that make and join it, which [0121](0121-a-key-in-parts.md) brought later. The
 two of this decision have the same form in KMIP 2.0, 2.1 and 3.0, and need no operation of their own: they are registered, imported, given, found and destroyed.
 
 ## Decision
@@ -44,5 +44,5 @@ No mandatory case has either. TC-PGP-1, of the three versions, registers the two
 
 ## Consequences
 
-- *Query* names eight types of object.
+- *Query* names eight types of object; nine since [0121](0121-a-key-in-parts.md), with a backend that joins keys.
 - A catalogue with one of them is not read by a program of before, which answers that it does not have the form of the object. The schema does not change.

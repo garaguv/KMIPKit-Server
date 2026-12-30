@@ -197,6 +197,24 @@ impl KeyBlockHeader {
         reach(self.exportability) <= reach(other.exportability)
     }
 
+    /// Which part of a key this is, if it is one: a *Key Version Number* from `c1` to `c9`, which
+    /// ASC X9.143 has for a component. `None`: it is a whole key.
+    ///
+    /// ```
+    /// use kmipkit_plugin::KeyBlockHeader;
+    ///
+    /// let mut header = KeyBlockHeader::new("K0", 'B');
+    /// assert_eq!(header.part(), None);
+    /// header.version_number = "c2".to_owned();
+    /// assert_eq!(header.part(), Some(2));
+    /// ```
+    pub fn part(&self) -> Option<u8> {
+        match self.version_number.as_bytes() {
+            [b'c', number @ b'1'..=b'9'] => Some(number - b'0'),
+            _ => None,
+        }
+    }
+
     /// Whether the key may leave under another one.
     pub fn is_exportable(&self) -> bool {
         self.exportability != 'N'

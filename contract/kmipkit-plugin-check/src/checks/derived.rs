@@ -23,7 +23,7 @@ struct Try {
     public_key: Option<Vec<u8>>,
 }
 
-fn symmetric(algorithm: CryptographicAlgorithm, bits: u32) -> KeySpec {
+pub(super) fn symmetric(algorithm: CryptographicAlgorithm, bits: u32) -> KeySpec {
     KeySpec::new(KeyClass::Symmetric, Some(algorithm.into()), bits)
 }
 
@@ -516,7 +516,7 @@ fn material_of(run: &Run<'_>, key: &Kept) -> Result<Option<Vec<u8>>, Stop> {
 }
 
 /// Whether two keys of the backend are the same one. `None`: nothing says it.
-fn twins(run: &Run<'_>, one: &Kept, other: &Kept) -> Result<Option<bool>, Stop> {
+pub(super) fn twins(run: &Run<'_>, one: &Kept, other: &Kept) -> Result<Option<bool>, Stop> {
     if let (Some(a), Some(b)) = (material_of(run, one)?, material_of(run, other)?) {
         return Ok(Some(alike(&one.facts.spec, &a, &b)));
     }
@@ -530,7 +530,7 @@ fn twins(run: &Run<'_>, one: &Kept, other: &Kept) -> Result<Option<bool>, Stop> 
 }
 
 /// Whether the key is this one. `None`: nothing says it.
-fn right(run: &mut Run<'_>, key: &Kept, expected: &[u8]) -> Result<Option<bool>, Stop> {
+pub(super) fn right(run: &mut Run<'_>, key: &Kept, expected: &[u8]) -> Result<Option<bool>, Stop> {
     let spec = &key.facts.spec;
     if let Some(bytes) = material_of(run, key)? {
         return Ok(Some(alike(spec, &bytes, expected)));

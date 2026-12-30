@@ -1044,6 +1044,7 @@ impl Core {
             ObjectType::SymmetricKey => Some("a symmetric key"),
             ObjectType::PublicKey => Some("a public key"),
             ObjectType::PrivateKey => Some("a private key"),
+            ObjectType::SplitKey => Some("a part of a key"),
             _ => None,
         };
         if let Some(what) = what {

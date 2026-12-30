@@ -771,6 +771,20 @@
       ]
     },
     {
+      "change": "never",
+      "delete": false,
+      "many": false,
+      "set_by": "server",
+      "summary": "Key Part Identifier. KMIP 3.0.",
+      "tag": "KeyPartIdentifier",
+      "values": [
+        {
+          "of": null,
+          "type": "Integer"
+        }
+      ]
+    },
+    {
       "change": "always",
       "delete": true,
       "many": true,
@@ -989,6 +1003,32 @@
       "set_by": "client",
       "summary": "Group Link.",
       "tag": "GroupLink",
+      "values": [
+        {
+          "of": null,
+          "type": "Reference"
+        },
+        {
+          "of": null,
+          "type": "NameReference"
+        },
+        {
+          "of": "UniqueIdentifier",
+          "type": "Enumeration"
+        },
+        {
+          "of": null,
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "change": "always",
+      "delete": true,
+      "many": true,
+      "set_by": "client",
+      "summary": "Joined Split Key Parts Link.",
+      "tag": "JoinedSplitKeyPartsLink",
       "values": [
         {
           "of": null,
@@ -1601,6 +1641,48 @@
         {
           "of": null,
           "type": "ByteString"
+        }
+      ]
+    },
+    {
+      "change": "never",
+      "delete": false,
+      "many": false,
+      "set_by": "server",
+      "summary": "Split Key Method.",
+      "tag": "SplitKeyMethod",
+      "values": [
+        {
+          "of": "SplitKeyMethod",
+          "type": "Enumeration"
+        }
+      ]
+    },
+    {
+      "change": "never",
+      "delete": false,
+      "many": false,
+      "set_by": "server",
+      "summary": "Split Key Parts.",
+      "tag": "SplitKeyParts",
+      "values": [
+        {
+          "of": null,
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "change": "never",
+      "delete": false,
+      "many": false,
+      "set_by": "server",
+      "summary": "Split Key Threshold.",
+      "tag": "SplitKeyThreshold",
+      "values": [
+        {
+          "of": null,
+          "type": "Integer"
         }
       ]
     },
@@ -2368,6 +2450,12 @@
       "Cryptographic",
       "Unsupported"
     ],
+    "SplitKeyMethod": [
+      "XOR",
+      "PolynomialSharingGF2_16",
+      "PolynomialSharingPrimeField",
+      "PolynomialSharingGF2_8"
+    ],
     "State": [
       "PreActive",
       "Active",
@@ -2516,6 +2604,11 @@
       "object_type": "SecretData",
       "structure": "SecretData",
       "tag": "SecretData"
+    },
+    {
+      "object_type": "SplitKey",
+      "structure": "SplitKey",
+      "tag": "SplitKey"
     },
     {
       "object_type": "SymmetricKey",
@@ -6005,6 +6098,281 @@
       "summary": "Computes a digest on the server."
     },
     {
+      "name": "CreateSplitKey",
+      "request": [
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Object Type to create: a split key.",
+          "tag": "ObjectType",
+          "values": [
+            {
+              "of": "ObjectType",
+              "type": "Enumeration"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": false,
+          "secret": false,
+          "summary": "Unique Identifier of the key to split; a new key is generated if absent.",
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "of": null,
+              "type": "Identifier"
+            },
+            {
+              "of": null,
+              "type": "Reference"
+            },
+            {
+              "of": null,
+              "type": "NameReference"
+            },
+            {
+              "of": "UniqueIdentifier",
+              "type": "Enumeration"
+            },
+            {
+              "of": null,
+              "type": "Integer"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Split Key Parts: how many parts.",
+          "tag": "SplitKeyParts",
+          "values": [
+            {
+              "of": null,
+              "type": "Integer"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Split Key Threshold: how many parts rebuild the key.",
+          "tag": "SplitKeyThreshold",
+          "values": [
+            {
+              "of": null,
+              "type": "Integer"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Split Key Method.",
+          "tag": "SplitKeyMethod",
+          "values": [
+            {
+              "of": "SplitKeyMethod",
+              "type": "Enumeration"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": false,
+          "secret": false,
+          "summary": "Prime Field Size, a big integer, for the methods that use one.",
+          "tag": "PrimeFieldSize",
+          "values": [
+            {
+              "of": null,
+              "type": "BigInteger"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Attributes of the parts.",
+          "tag": "Attributes",
+          "values": [
+            {
+              "of": "@attributes",
+              "type": "Structure"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": false,
+          "secret": false,
+          "summary": "Protection Storage Masks: the acceptable ways of protecting the new object in storage, any of which the server may use.",
+          "tag": "ProtectionStorageMasks",
+          "values": [
+            {
+              "of": "ProtectionStorageMasks",
+              "type": "Structure"
+            }
+          ]
+        }
+      ],
+      "response": [
+        {
+          "repeated": true,
+          "required": false,
+          "secret": false,
+          "summary": "Unique Identifier of each part created.",
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "of": null,
+              "type": "Identifier"
+            },
+            {
+              "of": null,
+              "type": "Reference"
+            },
+            {
+              "of": null,
+              "type": "NameReference"
+            },
+            {
+              "of": "UniqueIdentifier",
+              "type": "Enumeration"
+            },
+            {
+              "of": null,
+              "type": "Integer"
+            }
+          ]
+        }
+      ],
+      "summary": "Makes a key in parts, or splits one the server has."
+    },
+    {
+      "name": "JoinSplitKey",
+      "request": [
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Object Type to create from the parts.",
+          "tag": "ObjectType",
+          "values": [
+            {
+              "of": "ObjectType",
+              "type": "Enumeration"
+            }
+          ]
+        },
+        {
+          "repeated": true,
+          "required": false,
+          "secret": false,
+          "summary": "Unique Identifier of each part to join; at least the threshold.",
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "of": null,
+              "type": "Identifier"
+            },
+            {
+              "of": null,
+              "type": "Reference"
+            },
+            {
+              "of": null,
+              "type": "NameReference"
+            },
+            {
+              "of": "UniqueIdentifier",
+              "type": "Enumeration"
+            },
+            {
+              "of": null,
+              "type": "Integer"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": false,
+          "secret": false,
+          "summary": "Secret Data Type, when the parts form secret data.",
+          "tag": "SecretDataType",
+          "values": [
+            {
+              "of": "SecretDataType",
+              "type": "Enumeration"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": false,
+          "secret": false,
+          "summary": "Attributes of the new object.",
+          "tag": "Attributes",
+          "values": [
+            {
+              "of": "@attributes",
+              "type": "Structure"
+            }
+          ]
+        },
+        {
+          "repeated": false,
+          "required": false,
+          "secret": false,
+          "summary": "Protection Storage Masks: the acceptable ways of protecting the new object in storage, any of which the server may use.",
+          "tag": "ProtectionStorageMasks",
+          "values": [
+            {
+              "of": "ProtectionStorageMasks",
+              "type": "Structure"
+            }
+          ]
+        }
+      ],
+      "response": [
+        {
+          "repeated": false,
+          "required": true,
+          "secret": false,
+          "summary": "Unique Identifier of the new object.",
+          "tag": "UniqueIdentifier",
+          "values": [
+            {
+              "of": null,
+              "type": "Identifier"
+            },
+            {
+              "of": null,
+              "type": "Reference"
+            },
+            {
+              "of": null,
+              "type": "NameReference"
+            },
+            {
+              "of": "UniqueIdentifier",
+              "type": "Enumeration"
+            },
+            {
+              "of": null,
+              "type": "Integer"
+            }
+          ]
+        }
+      ],
+      "summary": "Rebuilds a key or a secret from its parts."
+    },
+    {
       "name": "Import",
       "request": [
         {
@@ -9340,6 +9708,86 @@
           {
             "of": null,
             "type": "TextString"
+          }
+        ]
+      }
+    ],
+    "SplitKey": [
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "Split Key Parts: how many parts the key was split into.",
+        "tag": "SplitKeyParts",
+        "values": [
+          {
+            "of": null,
+            "type": "Integer"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "Key Part Identifier: which part this is.",
+        "tag": "KeyPartIdentifier",
+        "values": [
+          {
+            "of": null,
+            "type": "Integer"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "Split Key Threshold: how many parts rebuild the key.",
+        "tag": "SplitKeyThreshold",
+        "values": [
+          {
+            "of": null,
+            "type": "Integer"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "Split Key Method.",
+        "tag": "SplitKeyMethod",
+        "values": [
+          {
+            "of": "SplitKeyMethod",
+            "type": "Enumeration"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": false,
+        "secret": false,
+        "summary": "Prime Field Size, a big integer; only for the methods that use one.",
+        "tag": "PrimeFieldSize",
+        "values": [
+          {
+            "of": null,
+            "type": "BigInteger"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "Key Block.",
+        "tag": "KeyBlock",
+        "values": [
+          {
+            "of": "KeyBlock",
+            "type": "Structure"
           }
         ]
       }

@@ -95,6 +95,7 @@ replies! {
     WrapKeyReply: &[one(2, &[one(2, &[many(5, &[])])])];
     UnwrapKeyReply: CREATED;
     DeriveKeyReply: CREATED;
+    JoinKeyReply: CREATED;
     RandomReply: &[];
     ListKeysReply: FOUND;
     FindKeyReply: FOUND;

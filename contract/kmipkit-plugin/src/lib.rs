@@ -16,7 +16,7 @@
 //! ([`Capabilities::oaep`]), and what counts in
 //! [`Capabilities::max_message_bytes`]. 0.5 adds three: [`wrap_key`] and [`unwrap_key`], for
 //! the keys that leave and come wrapped, with what a key block says of a
-//! key ([`KeyBlockHeader`]); and [`derive_key`]. A server of 0.5 works with a plugin
+//! key ([`KeyBlockHeader`]); [`derive_key`]; and [`join_key`]. A server of 0.5 works with a plugin
 //! process of an older one, and offers its clients nothing of what is new. A
 //! change to the contract takes a written decision of the project.
 //!
@@ -30,6 +30,7 @@
 //! [`wrap_key`]: Backend::wrap_key
 //! [`unwrap_key`]: Backend::unwrap_key
 //! [`derive_key`]: Backend::derive_key
+//! [`join_key`]: Backend::join_key
 //!
 //! # What a plugin writes
 //!
@@ -186,6 +187,7 @@ mod backend;
 mod checked;
 mod derive;
 mod error;
+mod join;
 mod key_block;
 mod types;
 
@@ -195,6 +197,7 @@ pub use backend::{Backend, Plugin};
 pub use checked::checked;
 pub use derive::{DeriveKey, DeriveMethod, PseudorandomFunction};
 pub use error::{BackendError, ErrorKind};
+pub use join::{JoinKey, KeyPart, MOST_PARTS};
 pub use key_block::{CheckMethod, CheckValue, KeyBlock, KeyBlockHeader, OptionalBlock};
 pub use types::*;
 
@@ -283,6 +286,7 @@ mod tests {
                 &key,
                 &DeriveKey::new(create.clone(), DeriveMethod::Hash, &parameters, b""),
             )),
+            kind(Bare.join_key(&ctx, &JoinKey::new(create.clone(), Vec::new()))),
             kind(Bare.decapsulate(
                 &ctx,
                 &id,
@@ -306,7 +310,7 @@ mod tests {
             kind(Bare.find_key(&ctx, &id)),
             kind(Bare.refresh_ref(&ctx, &id, &key)),
         ];
-        assert_eq!(kinds, [Some(ErrorKind::NotSupported); 20]);
+        assert_eq!(kinds, [Some(ErrorKind::NotSupported); 21]);
     }
 
     #[test]

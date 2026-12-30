@@ -100,6 +100,8 @@ service Plugin {
   rpc UnwrapKey(UnwrapKeyRequest) returns (UnwrapKeyReply);
   // Makes a key from another one. Since 0.5.
   rpc DeriveKey(DeriveKeyRequest) returns (DeriveKeyReply);
+  // Makes a key of its parts. Since 0.5.
+  rpc JoinKey(JoinKeyRequest) returns (JoinKeyReply);
   // Gives random bytes from the backend.
   rpc Random(RandomRequest) returns (RandomReply);
   // Lists what is in the backend, a page at a time.
@@ -520,6 +522,8 @@ enum Call {
   CALL_UNWRAP_KEY = 17;
   // `DeriveKey`.
   CALL_DERIVE_KEY = 18;
+  // `JoinKey`.
+  CALL_JOIN_KEY = 19;
 }
 
 // A library of somebody else that a plugin has loaded.
@@ -622,8 +626,8 @@ message KeyFacts {
   KeyBlockHeader header = 9;
   // Its check value. Absent: the backend gives none.
   CheckValue check_value = 10;
-  // What tells its bytes from those of any other key: 16 bytes or more. Absent: the
-  // backend does not say it.
+  // What tells it from any other key: 16 bytes or more, the same for the same bytes in the same
+  // algorithm. Absent: the backend does not say it.
   optional bytes fingerprint = 11;
 }
 
@@ -1389,6 +1393,43 @@ message DeriveKey {
 
 // The new key, or none.
 message DeriveKeyReply {
+  // One of the two.
+  oneof result {
+    // The backend says no.
+    BackendError error = 1;
+    // The new key, which the backend keeps.
+    Created created = 2;
+  }
+}
+
+// --- Keys in parts. Since 0.5 ---------------------------------------------------
+
+// Makes a key of its parts.
+message JoinKeyRequest {
+  // Who asks.
+  Context context = 1;
+  // What is made, and of what.
+  JoinKey join = 4;
+}
+
+// What is made, and of what.
+message JoinKey {
+  // The new key.
+  CreateKey new = 1;
+  // The parts, from 2 to 9, in their order.
+  repeated KeyPart parts = 2;
+}
+
+// A part of a key, which is in the backend.
+message KeyPart {
+  // The identifier of its object.
+  optional string id = 1;
+  // Its reference.
+  Secret key = 2;
+}
+
+// The new key, or none.
+message JoinKeyReply {
   // One of the two.
   oneof result {
     // The backend says no.

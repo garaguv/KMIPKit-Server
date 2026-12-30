@@ -400,8 +400,8 @@ pub struct KeyFacts {
     /// Its check value. Absent: the backend gives none.
     #[prost(message, optional, tag = "10")]
     pub check_value: ::core::option::Option<CheckValue>,
-    /// What tells its bytes from those of any other key: 16 bytes or more. Absent: the
-    /// backend does not say it.
+    /// What tells it from any other key: 16 bytes or more, the same for the same bytes in the same
+    /// algorithm. Absent: the backend does not say it.
     #[prost(bytes = "vec", optional, tag = "11")]
     pub fingerprint: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
@@ -1508,6 +1508,56 @@ pub mod derive_key_reply {
         Created(super::Created),
     }
 }
+/// Makes a key of its parts.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct JoinKeyRequest {
+    /// Who asks.
+    #[prost(message, optional, tag = "1")]
+    pub context: ::core::option::Option<Context>,
+    /// What is made, and of what.
+    #[prost(message, optional, tag = "4")]
+    pub join: ::core::option::Option<JoinKey>,
+}
+/// What is made, and of what.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct JoinKey {
+    /// The new key.
+    #[prost(message, optional, tag = "1")]
+    pub new: ::core::option::Option<CreateKey>,
+    /// The parts, from 2 to 9, in their order.
+    #[prost(message, repeated, tag = "2")]
+    pub parts: ::prost::alloc::vec::Vec<KeyPart>,
+}
+/// A part of a key, which is in the backend.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KeyPart {
+    /// The identifier of its object.
+    #[prost(string, optional, tag = "1")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Its reference.
+    #[prost(message, optional, tag = "2")]
+    pub key: ::core::option::Option<crate::secret::Secret>,
+}
+/// The new key, or none.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct JoinKeyReply {
+    /// One of the two.
+    #[prost(oneof = "join_key_reply::Result", tags = "1, 2")]
+    pub result: ::core::option::Option<join_key_reply::Result>,
+}
+/// Nested message and enum types in `JoinKeyReply`.
+pub mod join_key_reply {
+    /// One of the two.
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        /// The backend says no.
+        #[prost(message, tag = "1")]
+        Error(super::BackendError),
+        /// The new key, which the backend keeps.
+        #[prost(message, tag = "2")]
+        Created(super::Created),
+    }
+}
 /// Gives a key wrapped.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WrapKeyRequest {
@@ -2252,6 +2302,8 @@ pub enum Call {
     UnwrapKey = 17,
     /// `DeriveKey`.
     DeriveKey = 18,
+    /// `JoinKey`.
+    JoinKey = 19,
 }
 impl Call {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2279,6 +2331,7 @@ impl Call {
             Self::WrapKey => "CALL_WRAP_KEY",
             Self::UnwrapKey => "CALL_UNWRAP_KEY",
             Self::DeriveKey => "CALL_DERIVE_KEY",
+            Self::JoinKey => "CALL_JOIN_KEY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2303,6 +2356,7 @@ impl Call {
             "CALL_WRAP_KEY" => Some(Self::WrapKey),
             "CALL_UNWRAP_KEY" => Some(Self::UnwrapKey),
             "CALL_DERIVE_KEY" => Some(Self::DeriveKey),
+            "CALL_JOIN_KEY" => Some(Self::JoinKey),
             _ => None,
         }
     }

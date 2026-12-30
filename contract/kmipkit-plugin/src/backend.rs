@@ -6,6 +6,7 @@ use kmipkit::Secret;
 
 use crate::derive::DeriveKey;
 use crate::error::{BackendError, ErrorKind};
+use crate::join::JoinKey;
 use crate::types::{
     AttributeChange, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted, Cursor,
     Decapsulate, Destroyed, Encapsulate, Encapsulated, Found, Health, ImportKey, KeyFacts, KeyPage,
@@ -453,6 +454,33 @@ pub trait Backend: Send + Sync {
     ) -> Result<Created, BackendError> {
         let _ = (ctx, id, key, req);
         not_supported("derive_key")
+    }
+
+    /// Makes a key of its parts, which are keys of the backend: their exclusive or. Declared with
+    /// [`Call::JoinKey`](crate::Call::JoinKey) for the keys that the backend joins, apart from
+    /// everything else: not all that have [`Capabilities::headers`], which it needs, do it. Since 0.5.
+    ///
+    /// **A part** is a key that was made with [`create_key`](Backend::create_key), at random as any other, or
+    /// that came in a key block, and whose header says which part it is
+    /// ([`KeyBlockHeader::part`](crate::KeyBlockHeader::part)). Its usage mask is empty: a part does nothing but to be joined
+    /// and to leave in a key block, and a call that uses it for anything else is refused.
+    ///
+    /// The rules of `create_key` hold for the new key, with its label, a repeat and its header. The
+    /// answer is its reference and its facts, and **never its bytes**.
+    ///
+    /// - **The parts come in their order**: the first is `c1` and the rest follow. All have the algorithm,
+    ///   the length, the *Key Usage*, the *Mode of Use* and the *Exportability* of the new key, which the server looks at
+    ///   before it calls: a backend that cannot give the new key others has not to. The *Key Version Number* of the new one is
+    ///   `00`. Its optional blocks are those that the backend puts, and not those of the parts. What is not
+    ///   so is [`BadParameters`](ErrorKind::BadParameters), and nothing is made.
+    /// - **Two parts with the same bytes cancel each other**, and with 3DES two halves alike are a key
+    ///   of DES. A backend that sees it answers `BadParameters`. The server looks at the
+    ///   parts too, by their [`fingerprint`](crate::KeyFacts::fingerprint) or their check value.
+    /// - The bits of parity of a key of 3DES are not the key: what is joined may have them in any way.
+    /// - What is made of a part that was made to stay stays, whatever the request says.
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        let _ = (ctx, req);
+        not_supported("join_key")
     }
 
     /// Gives random bytes from the backend: exactly `bytes` of them.

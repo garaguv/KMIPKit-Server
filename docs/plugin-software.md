@@ -317,6 +317,11 @@ session of EMV. For the rest there is none at hand.
 A key of 3DES of 112 bits derives those of payments, which have no other size, and makes nothing by *ENCRYPT* nor by CMAC: NIST SP 800-131A
 Rev. 2 lets it protect nothing.
 
+## What it joins
+
+[A key in parts](objects.md#a-key-in-parts), of AES and of 3DES ([decision 0121](decisions/0121-a-key-in-parts.md)). A part leaves in a key block alone, and is used for nothing: a call that would is refused. What is joined has its parity set, if it is of 3DES, and
+two parts with the same bytes, or a key of 3DES with the same key of DES twice, are refused.
+
 ## What it answers when it refuses
 
 | Kind | When |

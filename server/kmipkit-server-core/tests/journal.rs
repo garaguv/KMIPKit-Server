@@ -1599,8 +1599,16 @@ fn query_offers_what_the_backend_declares() {
         Operation::Encapsulate,
         Operation::Decapsulate,
         Operation::DeriveKey,
+        Operation::JoinSplitKey,
     ];
-    let and_uses = |first: &[Operation]| [first, &uses].concat();
+    let and_uses = |first: &[Operation]| {
+        let mut all = [first, &uses].concat();
+        // Nobody makes the parts of a key where no key is made.
+        if first.contains(&Operation::Create) {
+            all.insert(all.len() - 1, Operation::CreateSplitKey);
+        }
+        all
+    };
     assert_eq!(
         offered(&Lab::new()),
         and_uses(&[

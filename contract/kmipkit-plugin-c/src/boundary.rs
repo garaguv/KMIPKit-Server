@@ -29,10 +29,10 @@ use ::kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue,
     CipherMac, Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor,
     Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate,
-    Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts,
-    KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep,
-    ObjectId, OptionalBlock, PluginInfo, PseudorandomFunction, Sign, Signed, StateChange, Step,
-    Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
+    Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, JoinKey, KeyBlockHeader, KeyClass,
+    KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm,
+    Oaep, ObjectId, OptionalBlock, PluginInfo, PseudorandomFunction, Sign, Signed, StateChange,
+    Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
     WrapForm, WrapKey, WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{MOST_ENTRIES, ROOM, proto};
@@ -367,6 +367,16 @@ of_the_header! {
         iterations: u32,
         public_key: kmipkit_bytes,
     }
+    struct kmipkit_key_part {
+        id: Text,
+        key: kmipkit_bytes,
+    }
+    struct kmipkit_joining {
+        size: usize,
+        new_key: *const kmipkit_new_key,
+        parts: *const kmipkit_key_part,
+        parts_count: usize,
+    }
     struct kmipkit_plugin {
         size: usize,
         abi: u32,
@@ -404,6 +414,7 @@ of_the_header! {
         wrap_key: Option<OnKeyWith<kmipkit_wrapping>>,
         unwrap_key: Option<OnRequest<kmipkit_wrapping>>,
         derive_key: Option<OnKeyWith<kmipkit_derivation>>,
+        join_key: Option<OnRequest<kmipkit_joining>>,
     }
 }
 
@@ -435,7 +446,7 @@ const CLASSES: [KeyClass; 4] = [
 ];
 const FORMS: [MaterialForm; 1] = [MaterialForm::Clear];
 const STORAGES: [Storage; 2] = [Storage::Resident, Storage::InReference];
-const CALLS: [Call; 18] = [
+const CALLS: [Call; 19] = [
     Call::CreateKey,
     Call::ImportKey,
     Call::ExportKey,
@@ -454,6 +465,7 @@ const CALLS: [Call; 18] = [
     Call::WrapKey,
     Call::UnwrapKey,
     Call::DeriveKey,
+    Call::JoinKey,
 ];
 const WRAPS: [WrapForm; 4] = [
     WrapForm::KeyBlock,
@@ -2013,6 +2025,40 @@ impl Backend for Library {
         self.on_key_with(function, true, ctx, (id, key), &request, |given| {
             given.created.take()
         })
+    }
+
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        let function = self.opened.table.join_key;
+        let function = function.ok_or_else(|| missing("join_key"))?;
+        let (own, new) = (text(&req.new.id.0)?, &req.new);
+        let given = (&new.spec, new.usage.bits(), new.extractable);
+        let ways = all_for_c(&new.parameters)?;
+        let ways = each(&ways);
+        let texts = new.header.as_ref().map(HeaderTexts::new).transpose()?;
+        let blocks = texts.as_ref().map(HeaderTexts::blocks).unwrap_or_default();
+        let header = texts.as_ref().map(|texts| texts.for_c(&blocks));
+        let mut new = new_key_for_c(&own, given, &ways, None)?;
+        new.header = point(header.as_ref());
+        let ids = req.parts.iter().map(|part| text(&part.id.0));
+        let ids = ids.collect::<Result<Vec<_>, _>>()?;
+        let parts = ids.iter().zip(&req.parts);
+        let parts: Vec<_> = parts
+            .map(|(id, part)| kmipkit_key_part {
+                id: id.as_ptr(),
+                key: lend(&part.key.0),
+            })
+            .collect();
+        let request = kmipkit_joining {
+            size: size_of::<kmipkit_joining>(),
+            new_key: &raw const new,
+            parts: parts.as_ptr(),
+            parts_count: parts.len(),
+        };
+        let perform = |backend, call| {
+            // SAFETY: as in `on_key`.
+            unsafe { function(backend, call, &raw const request) }
+        };
+        self.ask(true, ctx, perform, |given| given.created.take())
     }
 
     fn wrap_key(

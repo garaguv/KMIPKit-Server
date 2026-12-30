@@ -84,6 +84,10 @@ stop the server.
 | Stopping the server with a private key that takes long to check: its numbers are measured before what costs is begun, in the clear and wrapped | `keys.rs`, and [`signature.rs`](../plugins/kmipkit-plugin-common/src/signature.rs) of the plugins | `a_wrapped_private_key_is_measured_before_it_is_checked`, `a_number_that_is_too_long_is_seen_before_what_costs` |
 | Keeping another client from deriving, with a key that has the check value of its base | `derive.rs`: a base is its fingerprint | `a_base_is_its_bytes_and_not_its_check_value` |
 | Using a private key of a catalogue from before the marks while nobody knows what its public half was trusted for | [`restored.rs`](../server/kmipkit-server-core/src/core/restored.rs): nothing is attended before | `the_marks_are_there_before_anything_is_attended` |
+| Using a part of a key for anything, or having it in the clear | [`crypt.rs`](../server/kmipkit-server-core/src/core/crypt.rs) and `wrap.rs`: a part is of a type that no use of a key takes ([decision 0121](decisions/0121-a-key-in-parts.md)) | `a_part_does_nothing_else`, `the_parts_leave_each_under_another_key_and_come_back` |
+| Making another key out of the parts of one, with a part that the client chose, with one twice or by joining them for another use | [`split.rs`](../server/kmipkit-server-core/src/core/split.rs), and what the tenant remembers of each part | `a_part_that_somebody_chose_makes_no_other_key`, `two_parts_that_are_the_same_make_no_key`, `a_key_that_is_joined_twice_has_one_use` |
+| Bringing a part as a key, or a key as a part | `wrap.rs`: its key block says it | `a_part_comes_as_what_its_key_block_says` |
+| Having again a key that was compromised, by joining its parts | `facts.rs` | `what_was_compromised_is_not_joined_again` |
 | Using a public key with which anybody signs | [`keys.rs`](../server/kmipkit-server-core/src/core/material/keys.rs) | `a_public_key_that_is_of_nobody_is_refused_wherever_it_comes` |
 | Reading a derived key with another that has the same bytes, or some of them, and is for something else | [`derive.rs`](../server/kmipkit-server-core/src/core/derive.rs): a base derives for one thing | `the_same_bytes_are_never_for_two_things`, `a_base_is_for_one_thing_by_any_method_and_as_any_object`, `a_secret_that_is_agreed_again_is_the_same_base` |
 | Using again a key that is over, or for more than its mask lets, by taking it out wrapped and bringing it back | The same, and [`key_block.rs`](../server/kmipkit-server-core/src/core/key_block.rs) | `a_key_that_is_over_leaves_wrapped_for_who_may_use_it_so`, `a_block_says_no_more_than_the_mask_of_its_key` |
@@ -124,6 +128,7 @@ stop the server.
   who has one and reaches the backend uses it, and nothing here knows. It can also bring one that
   another tenant took out, because the backend does not know of tenants, and a key that has no key block
   with other uses than it had. One that is [trusted](objects.md#which-keys-wrap) and has none is not given so: it would then decrypt what it wrapped.
+- **Whoever has all the parts of a key has the key**, and who makes them has them all. They are apart only if they are sent apart ([`objects.md`](objects.md#a-key-in-parts)).
 - **A base of a backend that gives no fingerprint is known by its check value**, of a few bytes. A client that makes another with the same one, or chance, has what the first derives for something else refused. Give Derive Key in a tenant to those
   that trust each other, or have a plugin that gives it: the software one does.
 - **Whoever brought in the clear a symmetric key that is trusted** opens what it wraps, and so does whoever had the key under which it came. Its attribute

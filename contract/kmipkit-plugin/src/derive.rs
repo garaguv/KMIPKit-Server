@@ -63,6 +63,21 @@ pub enum DeriveMethod {
     EmvSessionKey,
 }
 
+impl DeriveMethod {
+    /// Whether the method takes the bytes of the base whatever they are a key of, with these
+    /// parameters: the same bytes derive the same as a key of AES, of HMAC or as secret data. Since 0.5.
+    pub fn takes_any_bytes(self, parameters: &CryptographicParameters) -> bool {
+        use DeriveMethod as M;
+        match self {
+            M::Hash | M::Hmac | M::Hkdf | M::Pbkdf2 => true,
+            M::Counter | M::Feedback | M::DoublePipeline => {
+                PseudorandomFunction::of(parameters) == PseudorandomFunction::Hmac
+            }
+            _ => false,
+        }
+    }
+}
+
 /// The function that a mode of NIST SP 800-108 iterates. Since 0.5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]

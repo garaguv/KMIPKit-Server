@@ -44,6 +44,7 @@ attributes; where they differ, this page says so.
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
 | *Encapsulate*, *Decapsulate* | A secret shared with the owner of a public key, as a new secret datum: see [`crypt.md`](crypt.md#a-secret-to-share) | 3.0 |
 | *Derive Key* | A key, or a secret datum, made of another that the server has, **if the backend does it**: see [`crypt.md`](crypt.md#a-key-made-of-another) | 2.0, 2.1, 3.0 |
+| *Create Split Key*, *Join Split Key* | A new key in parts, and the key that they make, **if the backend joins them**: see "[A key in parts](#a-key-in-parts)" | 2.0, 2.1, 3.0 |
 | *Certify*, *Re-certify* | A certificate for a public key, signed by an authority whose key is in the backend, **if the configuration has one**: see [`certificates.md`](certificates.md) | 2.0, 2.1, 3.0 |
 | *Validate* | Whether a chain of certificates is good, **if the configuration says which to trust**: see the same | 2.0, 2.1, 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
@@ -53,7 +54,7 @@ attributes; where they differ, this page says so.
   the object an earlier item of the same batch left (section 6.1). In
   KMIP 2.0 and 2.1 that is the last object the batch made or found
   (*Create*, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*,
-  *Export*, *Locate*, *Derive Key*, *Certify*, *Re-certify*), as their section 6.1 and each of them say, and reading or changing another object in between does not
+  *Export*, *Locate*, *Derive Key*, *Create Split Key*, whose first part it is, *Join Split Key*, *Certify*, *Re-certify*), as their section 6.1 and each of them say, and reading or changing another object in between does not
   replace it. In KMIP 3.0 it is the object of the last item that answered
   a *Unique Identifier* (section 6.1: "any operations that successfully
   completes and returns a Unique Identifier"), except the operations that
@@ -93,6 +94,7 @@ An object is kept in two parts
 | A certificate | X.509 | The catalogue |
 | A certificate request | PKCS#10, in DER or in PEM, and nothing with it. Not CRMF | The catalogue |
 | A PGP key | *Raw*: its text in ASCII armor | The catalogue, if the text is seen to have a public key and nothing else. If not, its text in the backend, as that of an opaque object |
+| A part of a key | *Raw*, wrapped in a key block and in no other way | The part in the backend; which one it is, in the catalogue |
 | Any other object | — | Not yet: *Feature Not Supported* |
 
 - **What cannot be seen to be public is not kept as a public key.** A
@@ -285,6 +287,8 @@ attribute".
 | Group Link | 4.35.7 of 3.0 | Client | Many | KMIP 3.0 only. The group is not looked for, and it gives nobody a permission. That of a user is given in its *Create User* |
 | Initial Date | 4.25 | Server | One | When the object was made |
 | Key Format Type | 4.26 | Server | One | *Raw* for a key the server made. The format an object was registered in; *Opaque* for an opaque object; for a certificate, the default of each version: *X.509* in 2.0 and 2.1, *Raw* in 3.0, and the same in its *Digest*. A search finds it by *X.509* |
+| Key Part Identifier, Split Key Method, Split Key Parts, Split Key Threshold | 3.0: 4.30 and 4.64 to 4.66 | Server | One each | Of a part of a key. KMIP 2.x has them in the object alone |
+| Joined Split Key Parts Link | 3.0: 4.35.8 | Client or server | Many | Of a key that was made of its parts: one for each |
 | Key Value Location | 4.27 | Client | Many | |
 | Key Value Present | 4.28 | Server | One | False, once the backend no longer has the key. Any other object does not have it ([`compare.md`](compare.md)) |
 | Lease Time | 4.30 | Server | One | The setting `objects.lease_time_seconds`, 3600 unless told. No lease is granted yet |
@@ -321,6 +325,7 @@ attribute".
 | Vendor Attribute | 4.60 | Client | Many | Any *Vendor Identification* of letters, digits, `_` and `.`, but `y` and `KMIPKit`, which are the server's |
 | Vendor Attributes of `KMIPKit` | 4.60 | Client, in the request that makes the object, or server | One | What a key block says of the key, its check value, and whether it is trusted to wrap others: [`extensions.md`](extensions.md) |
 | Vendor Attribute `y`, *Public Key Hash* | 4.60 | Server | One | Of a private key, a public key and a certificate: a SHA-256 of the public key, in hexadecimal. The two halves of a pair have the same |
+| Vendor Attribute `y`, *Split Key Hash* | 4.60 | Server | One | Of a part of a key, which one it is by its bytes; of the key that parts made, which they were |
 | Vendor Attribute `y`, *Made Of* | 4.60 | Server | One | Of a secret that two keys share: a hash of which two, and of what |
 | Vendor Attributes `y`, *Signed Here* and *Signed Here Key Hash* | 4.60 | Server | One | Of a certificate that an authority of this server signed, and of no copy of it ([decision 0118](decisions/0118-what-is-held-of-keys-and-certificates-that-went-out.md)) |
 | Vendor Attribute `y`, *Fixed Cryptographic Parameters* | 4.60 | Server | One | Of a key whose backend fixed how it is used, and of the public key of its pair: the only ways it can be used in ([`crypt.md`](crypt.md#a-key-that-is-for-one-way-of-use)). No plugin of this repository has one |
@@ -839,6 +844,40 @@ Whoever has the same key of AES opens it with no server: `openssl enc -d -id-aes
 The reasons are those that the table of errors of each operation has: *Register* and *Import* have
 none for the key that wraps.
 
+## A key in parts
+
+*Create Split Key* makes a new key in from 2 to 9 parts, and *Join Split Key* makes the key of them all: their exclusive or. **The backend makes each part at random and joins them**, and neither a part nor the key is ever in
+the clear in the server, in an answer, in the log or in the audit trail. Decision [0121](decisions/0121-a-key-in-parts.md) has the reasons.
+
+> [!WARNING]
+> **Whoever asks for the parts has them all, so this alone does not share the key among people.** They may join them at once. For that, send each part, wrapped, to another place and under another key, and destroy it here; and
+> join them there, where each is brought by somebody else.
+
+To make one in a place and have it in another:
+
+1. *Create Split Key* with the *Split Key Method* `XOR`, as many *Split Key Parts* as people, the same *Split Key Threshold*, and the attributes that the key is to have. It answers the identifiers of the parts, in their order.
+2. *Get* or *Export* each part with *TR-31*, each under a key that is [trusted](#which-keys-wrap): that of the place where it goes. *Destroy* it, once it got there.
+3. In the other place, *Register* each part, with its *Key Wrapping Data*, its *Key Part Identifier* and the *Split Key Parts*.
+4. *Activate* the parts, if they have no *Activation Date* that came, and *Join Split Key* with the identifiers of all of them, in any order.
+
+- **The key has the algorithm, the length, the mask and the key block of its parts**, and a request that says another is *Invalid Attribute Value*. Say in *Join Split Key* what is of the object: a *Name*, an *Activation Date*.
+- **It says what it is for in a key block**, and so do its parts. If you do not say its [`KeyUsage`](extensions.md), it is by its mask: `D0` for *Encrypt* and *Decrypt*, `K0` for *Wrap Key* and *Unwrap Key*, `B3` for *Derive Key*, and `M6` or `M7`
+  for a MAC. With a mask of several of them, say it. The mask says all that its *ModeOfUse* does.
+- **A part does nothing else**, and is given in no other way: *Invalid Object Type*. It is *Sensitive*, and so is the key.
+- **A part is joined with the same parts always**, and they make one key. Another in the place of one, though it says the same number, is *Permission Denied*; and so is anything that was *Compromised*, a part or the key.
+- To destroy the parts does not destroy the key, nor the other way round.
+
+| Answer | When |
+|---|---|
+| *Feature Not Supported* | Another *Split Key Method*, or the *Unique Identifier* of a key that exists |
+| *Invalid Field* | A number of parts that is not from 2 to 9, another *Split Key Threshold*, or parts that are not all those of one key, each once |
+| *Non Unique Name Attribute* | *Create Split Key* with a *Name*: it would be of several objects |
+| *Permission Denied* | A part of another set, one that is not *Active*, or one that was compromised |
+| *Unsupported Cryptographic Parameters* | The backend does not join keys of that algorithm or length |
+| *Operation Not Supported* | The backend joins none |
+
+The software plugin joins keys of AES and of 3DES. The PKCS#11 plugin and the KMIP bridge join none.
+
 ## A key the backend had
 
 An object may be made of a key that was in the backend before the server. A client does
@@ -946,7 +985,7 @@ exchanges the roles.
   it is deleted by its value.
 - No key is replaced by itself when a date comes: a client that asks for it, with *Rotate
   Automatic* and a *Rotate Interval*, is refused.
-- No *Split Key*: *Create Split Key* and *Join Split Key* are not there ([decision 0120](decisions/0120-no-split-keys.md)).
+- A key that exists is not split, and there is no *Split Key Method* but *XOR*.
 - No lease: *Obtain Lease* is not there, and *Lease Time* is only read.
 - No key on another curve than those that [the server reads](#the-formats-of-a-key) is converted, nor
   registered if it is private. No private key but of RSA, of DSA, of EC, of Ed25519 and of

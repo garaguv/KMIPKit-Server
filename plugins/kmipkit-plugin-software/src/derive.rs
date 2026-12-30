@@ -428,7 +428,7 @@ fn too_long() -> BackendError {
 }
 
 /// Gives each byte of a key of 3DES its parity, and refuses one that is one of DES twice.
-fn as_des(key: &mut [u8]) -> Result<(), BackendError> {
+pub(crate) fn as_des(key: &mut [u8]) -> Result<(), BackendError> {
     for byte in &mut *key {
         *byte ^= u8::from(byte.count_ones().is_multiple_of(2));
     }

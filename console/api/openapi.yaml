@@ -1371,7 +1371,7 @@ components:
       enum: [PreActive, Active, Deactivated, Compromised, Destroyed, DestroyedCompromised]
     ObjectType:
       type: string
-      enum: [Certificate, SymmetricKey, PublicKey, PrivateKey, SecretData, OpaqueObject, PGPKey, CertificateRequest]
+      enum: [Certificate, SymmetricKey, PublicKey, PrivateKey, SecretData, OpaqueObject, PGPKey, CertificateRequest, SplitKey]
     KeyClass:
       type: string
       description: What a key is for the plugin.

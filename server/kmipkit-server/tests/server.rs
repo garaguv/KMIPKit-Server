@@ -737,10 +737,10 @@ fn the_server_says_it_is_not_for_production_serves_and_stops_when_told() {
         .query([QueryFunction::QueryOperations])
         .send()
         .unwrap();
-    // Its own nine, the fourteen of the plugin, the eighteen of the catalogue
+    // Its own nine, the sixteen of the plugin, the eighteen of the catalogue
     // and the three that have no key.
     assert_eq!(client.version(), Version::V3_0);
-    assert_eq!(answer.operations.len(), 44);
+    assert_eq!(answer.operations.len(), 46);
     client
         .log("a line\nERROR and a second, forged")
         .send()
@@ -4572,7 +4572,7 @@ fn a_plugin_in_another_process_passes_the_checker() {
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["plugin"]["name"], "fake");
     // All but the one that asks for a backend that goes away.
-    assert_eq!(json["totals"]["passed"], 21, "{json}");
+    assert_eq!(json["totals"]["passed"], 22, "{json}");
     assert_eq!(json["checks"][18]["outcome"], "not_tried");
     // What was measured is the plugin, and not this program.
     let measured = json["checks"][19]["notes"][0].as_str().unwrap();
@@ -5179,7 +5179,7 @@ fn an_authority_whose_key_is_in_the_server_certifies() {
         let (server, said, mut log, port) = folder.start(&configuration);
         let mut client = connect(&folder, port);
         let answer = client.query([QueryFunction::QueryOperations]);
-        assert_eq!(answer.send().unwrap().operations.len(), 47);
+        assert_eq!(answer.send().unwrap().operations.len(), 49);
         let name = Attribute::CertificateSubjectCn("a.example.com".to_owned());
         let kind = Attribute::CertificateType(CertificateType::X509.into());
         let made = client

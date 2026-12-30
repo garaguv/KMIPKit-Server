@@ -63,6 +63,8 @@ pub(super) enum Use {
     Unwrap,
     /// Another key, that is made of it (the module `derive`).
     Derive,
+    /// A part of a key, to make it (the module `split`): all that a part does.
+    Join,
     /// Of the key of an authority (the module `certify`), and of no other.
     Certify,
 }
@@ -79,6 +81,7 @@ impl Use {
             | Use::Encapsulate
             | Use::Wrap
             | Use::Derive
+            | Use::Join
             | Use::Certify => true,
             Use::Decrypt | Use::Verify | Use::VerifyMac | Use::Decapsulate | Use::Unwrap => false,
         }
@@ -97,11 +100,13 @@ impl Use {
             | Use::Mac
             | Use::VerifyMac
             | Use::Encapsulate
-            | Use::Wrap => false,
+            | Use::Wrap
+            | Use::Join => false,
         }
     }
 
-    /// What the *Cryptographic Usage Mask* of the key must have: any of them.
+    /// What the *Cryptographic Usage Mask* of the key must have: any of them. With none it says
+    /// nothing of this: that of a part is what its key will do.
     fn needs(self) -> &'static [CryptographicUsageMask] {
         match self {
             Use::Encrypt => &[CryptographicUsageMask::ENCRYPT],
@@ -123,6 +128,7 @@ impl Use {
                 CryptographicUsageMask::UNWRAP_KEY,
             ],
             Use::Certify => &[CryptographicUsageMask::CERTIFICATE_SIGN],
+            Use::Join => &[],
         }
     }
 
@@ -143,6 +149,7 @@ impl Use {
             | Use::Wrap
             | Use::Unwrap
             | Use::Derive
+            | Use::Join
             | Use::Certify => None,
         }
     }
@@ -500,7 +507,7 @@ fn state_allows(
 
 /// Whether the object is a key of the kind this use takes.
 fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
-    use ObjectType::{PrivateKey, PublicKey, SecretData, SymmetricKey};
+    use ObjectType::{PrivateKey, PublicKey, SecretData, SplitKey, SymmetricKey};
     let (takes, why): (&[ObjectType], _) = match what {
         Use::Encrypt => (
             &[SymmetricKey, PublicKey],
@@ -525,6 +532,10 @@ fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
             "unwraps a key with a symmetric or a private key",
         ),
         Use::Certify => (&[PrivateKey], "certifies with a private key"),
+        Use::Join => (
+            &[SplitKey],
+            "joins the parts of a key, whose type is Split Key",
+        ),
         Use::Derive => (
             &[SymmetricKey, SecretData, PrivateKey, PublicKey],
             "derives from a symmetric key, a secret datum or two keys that agree",
@@ -568,7 +579,8 @@ pub(super) fn usable(
     // What the key block of the key says goes first: the mask only takes away.
     key_block::allows(&kept, what)?;
     let mask = first!(kept, CryptographicUsageMask).unwrap_or_default();
-    if !what.needs().iter().any(|bit| mask.contains(*bit)) {
+    let needs = what.needs();
+    if !needs.is_empty() && !needs.iter().any(|bit| mask.contains(*bit)) {
         let why = "the Cryptographic Usage Mask of the key does not allow it";
         let reason = ResultReason::IncompatibleCryptographicUsageMask;
         return Err(refusal(reason, why));

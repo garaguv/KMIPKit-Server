@@ -84,6 +84,7 @@
 
 mod cipher;
 mod derive;
+mod join;
 mod kem;
 mod key_block;
 mod key_wrap;
@@ -105,10 +106,10 @@ use kmipkit_plugin::kmipkit::spec::{
 use kmipkit_plugin::{
     Backend, BackendError, Call, Capabilities, CipherMac, Config, Context, CreateKey, Created,
     Crypt, Crypted, Decapsulate, DeriveKey, Destroyed, Direction, Encapsulate, Encapsulated,
-    ErrorKind, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyRef, KeySpec, Mac, Maced,
-    Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, Step, Storage, StreamRef,
-    Support, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith,
-    Wrapped, checked,
+    ErrorKind, Health, ImportKey, JoinKey, KeyBlockHeader, KeyClass, KeyFacts, KeyRef, KeySpec,
+    Mac, Maced, Material, MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, Step, Storage,
+    StreamRef, Support, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey,
+    WrapWith, Wrapped, checked,
 };
 use kmipkit_plugin_common::ml_kem;
 use kmipkit_plugin_common::oaep::Oaep;
@@ -242,6 +243,11 @@ impl SoftwareBackend {
         if matches!(facts.spec.class, KeyClass::Symmetric | KeyClass::SecretData) {
             let mut bytes = Zeroizing::new(material.to_vec());
             key_block::with_parity(&facts.spec, &mut bytes);
+            // K1 K2 K1 is K1 K2.
+            let is_des = facts.spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into());
+            if is_des && bytes.len() == 24 && openssl::memcmp::eq(&bytes[..8], &bytes[16..]) {
+                bytes.truncate(16);
+            }
             // Not the Digest that an object says, which the server shows.
             let of = Zeroizing::new([&b"the fingerprint of a key"[..], &bytes[..]].concat());
             facts.fingerprint = Some(openssl::sha::sha256(&of).to_vec());
@@ -297,10 +303,22 @@ impl SoftwareBackend {
         seal::open(&self.keys, id, key)
     }
 
+    /// A key that is used. A part of one does nothing but to be joined and to leave.
+    fn whole(&self, id: &ObjectId, key: &KeyRef) -> Result<Opened, BackendError> {
+        let opened = self.open(id, key)?;
+        match opened.header.as_ref().and_then(KeyBlockHeader::part) {
+            None => Ok(opened),
+            Some(_) => {
+                let why = "it is a part of a key, which does nothing but to be joined";
+                Err(error(ErrorKind::UnsupportedParameters, why))
+            }
+        }
+    }
+
     /// The key that wraps or unwraps. One that is not there is not `KeyNotFound`, which
     /// is of the key that is wrapped.
     fn wrapping(&self, id: &ObjectId, key: &KeyRef) -> Result<Opened, BackendError> {
-        self.open(id, key).map_err(|mut gone| {
+        self.whole(id, key).map_err(|mut gone| {
             if gone.kind == ErrorKind::KeyNotFound {
                 gone.kind = ErrorKind::BadParameters;
             }
@@ -330,7 +348,7 @@ impl SoftwareBackend {
         data: &[u8],
     ) -> Result<Macced, BackendError> {
         // Every piece opens the reference, as in `crypt`.
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         let of = id.0.as_bytes();
         let (name, mut mac) = match step {
             Step::Whole | Step::Begin => {
@@ -375,10 +393,13 @@ fn is_wrapped(spec: &KeySpec) -> bool {
 }
 
 /// Whether a key with this header may leave in the clear: one for data or for signatures,
-/// as any key that has none. A key for wrapping, for MACs or for anything else goes from one place to the
+/// as any key that has none, and is no part of one. A key for wrapping, for MACs or for anything else goes from one place to the
 /// next in a block that says what it is for.
 fn is_given_clear(header: Option<&KeyBlockHeader>) -> bool {
-    header.is_none_or(|header| header.usage.starts_with(['D', 'S']) && header.is_exportable())
+    header.is_none_or(|header| {
+        let clear = header.usage.starts_with(['D', 'S']) && header.is_exportable();
+        clear && header.part().is_none()
+    })
 }
 
 /// Whose a key is when it is given as the plugin keeps it: a reference is of an object,
@@ -475,6 +496,7 @@ impl Backend for SoftwareBackend {
             Support::new(Call::WrapKey),
             Support::new(Call::UnwrapKey),
             Support::new(Call::DeriveKey),
+            Support::keys(Call::JoinKey, KeyClass::Symmetric, None, &[]),
         ]);
         capabilities.wraps = vec![
             WrapForm::KeyBlock,
@@ -777,7 +799,7 @@ impl Backend for SoftwareBackend {
         self.enter(ctx)?;
         // Every piece opens the reference: a piece is not taken with a
         // reference that is not the object's.
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         if opened.spec.class == KeyClass::Private {
             return private_key(&opened.material)?.decrypt(req);
         }
@@ -842,7 +864,7 @@ impl Backend for SoftwareBackend {
         req: &Sign<'_>,
     ) -> Result<Signed, BackendError> {
         self.enter(ctx)?;
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         if opened.spec.class != KeyClass::Private {
             return Err(error(
                 ErrorKind::UnsupportedParameters,
@@ -926,7 +948,7 @@ impl Backend for SoftwareBackend {
         req: &Decapsulate<'_>,
     ) -> Result<Created, BackendError> {
         self.enter(ctx)?;
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         if opened.spec.class != KeyClass::Private {
             return Err(error(
                 ErrorKind::UnsupportedParameters,
@@ -947,7 +969,7 @@ impl Backend for SoftwareBackend {
         req: &DeriveKey<'_>,
     ) -> Result<Created, BackendError> {
         self.enter(ctx)?;
-        let opened = self.open(id, key)?;
+        let opened = self.whole(id, key)?;
         let new = &req.new;
         let whole = new.spec.length_bits.is_multiple_of(8) && new.spec.length_bits > 0;
         let bytes = match new.spec.class {
@@ -964,6 +986,24 @@ impl Backend for SoftwareBackend {
         let made = derive::derive(&opened.spec, &opened.material, req, bytes, ctx.deadline)?;
         let extractable = new.extractable && opened.extractable;
         self.keep(&new.id, &new.spec, extractable, new.header.as_ref(), &made)
+    }
+
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        let (new, mut parts) = (&req.new, Vec::new());
+        for part in &req.parts {
+            parts.push(self.open(&part.id, &part.key)?);
+        }
+        let header = new.header.as_ref();
+        let good = header
+            .is_some_and(|header| header.part().is_none() && join::are_its_parts(&parts, header));
+        if !good || parts.iter().any(|part| part.spec != new.spec) {
+            let why = "these are not the parts of a key like the new one, each in its place";
+            return Err(error(ErrorKind::BadParameters, why));
+        }
+        let key = join::joined(&parts)?;
+        let extractable = new.extractable && parts.iter().all(|part| part.extractable);
+        self.keep(&new.id, &new.spec, extractable, header, &key)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {

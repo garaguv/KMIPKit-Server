@@ -83,6 +83,16 @@ impl Object {
                 });
                 said.collect()
             }
+            // A part, and the key that parts made: joined again they would give what was compromised.
+            Some(ObjectType::SplitKey | ObjectType::SymmetricKey) => {
+                let hash = hash_in(attributes::SPLIT_KEY_HASH_ROW);
+                let said = hash.map(|hash| Remembered {
+                    hash,
+                    half: None,
+                    revoked: compromised,
+                });
+                said.into_iter().collect()
+            }
             _ => Vec::new(),
         };
         all.retain(|one| one.half.is_some() || one.revoked);
@@ -291,6 +301,8 @@ mod tests {
                 "kem.rs",
                 "oaep.rs",
                 "signing.rs",
+                // The parts of a key, which are joined and open nothing.
+                "split.rs",
                 // Its own key, that leaves.
                 "wrap.rs",
             ]

@@ -15,7 +15,8 @@ use kmipkit::protocol::Enumerated;
 use kmipkit::protocol::attributes::{Attribute as Given, CryptographicParameters, VendorAttribute};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    BlockCipherMode, CryptographicUsageMask as Mask, KeyRoleType as Role, Mask as _, ResultReason,
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask as Mask, KeyRoleType as Role,
+    Mask as _, ResultReason,
 };
 use kmipkit::ttlv::Value;
 use kmipkit_plugin::{
@@ -325,6 +326,31 @@ pub(super) fn usage_said(given: &[Given]) -> Option<Given> {
     Some(written(&names::KEY_USAGE, usage.clone()))
 }
 
+/// The *Key Usage* of a key in parts of which the client says none, by what it will do.
+pub(super) fn usage_for(
+    mask: Mask,
+    algorithm: CryptographicAlgorithm,
+) -> Result<&'static str, Refusal> {
+    let is_in = |bits: Mask| mask != Mask::default() && bits.contains(mask);
+    let is_a_cipher = matches!(
+        algorithm,
+        CryptographicAlgorithm::Aes | CryptographicAlgorithm::TripleDes
+    );
+    match () {
+        () if is_in(Mask::ENCRYPT | Mask::DECRYPT) => Ok("D0"),
+        () if is_in(Mask::WRAP_KEY | Mask::UNWRAP_KEY) => Ok("K0"),
+        () if is_in(Mask::DERIVE_KEY) => Ok("B3"),
+        () if is_in(Mask::MAC_GENERATE | Mask::MAC_VERIFY) => match is_a_cipher {
+            true => Ok("M6"),
+            false => Ok("M7"),
+        },
+        () => Err(wrong(
+            "a part leaves in a key block, which says what its key is for: give its KeyUsage, or a \
+             Cryptographic Usage Mask of one use",
+        )),
+    }
+}
+
 /// The attribute that says this usage, where the server knows it and the client did not say
 /// it.
 pub(super) fn usage_is(usage: &str) -> Given {
@@ -363,6 +389,11 @@ pub(super) fn asked(
     }
     if let Some(blocks) = text(given, &names::OPTIONAL_BLOCKS).and_then(blocks_in) {
         header.optional = blocks.optional;
+    }
+    if header.part().is_some() {
+        return Err(wrong(
+            "a KeyVersionNumber from c1 to c9 is of a part of a key: Create Split Key makes them",
+        ));
     }
     let said = text(given, &names::EXPORTABILITY).and_then(|said| said.chars().next());
     // The block would go on saying it wherever the key went as the backend keeps it, and it
@@ -551,6 +582,10 @@ pub(super) fn is_not_checked(given: &[Given]) -> Result<(), Refusal> {
 /// Every other one is for something that no operation of this server does, and its keys
 /// are kept and given wrapped.
 pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
+    // What it says of a part is what its key will do.
+    if what == Use::Join {
+        return Ok(());
+    }
     let Some(header) = of(kept) else {
         return Ok(());
     };
@@ -574,6 +609,7 @@ pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
         // Of a signature, and of an authority. The devices write either in a key that signs
         // certificates.
         Use::Certify => (matches!(usage, "S0" | "S1"), Mask::CERTIFICATE_SIGN),
+        Use::Join => (true, Mask::default()),
         // Which ones are derived so is of the method (the module `derive`).
         Use::Derive => (usage.starts_with(['B', 'E', 'K']), Mask::DERIVE_KEY),
     };

@@ -187,6 +187,12 @@ impl Known {
         if first!(facts.kept, ObjectClass).is_some_and(|class| class != ObjectClass::User) {
             return Err("it is a key of the backend itself: its Object Class is not User".into());
         }
+        let part = facts.header.as_ref().and_then(|header| header.part());
+        if let Some(part) = part {
+            return Err(format!(
+                "it is the part {part} of a key, and the backend does not say of how many"
+            ));
+        }
         let algorithm = spec.algorithm.map(material::of_a_key);
         let algorithm = algorithm.ok_or("the backend does not say its algorithm")?;
         let length = i32::try_from(spec.length_bits).unwrap_or(0);

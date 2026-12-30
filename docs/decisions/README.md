@@ -94,4 +94,5 @@ record supersedes the old one and both stay.
 | [0117](0117-private-keys-that-leave-wrapped.md) | Private keys that leave and come wrapped, and TR-34 | Accepted |
 | [0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md) | What the server holds to, of keys and certificates that went out | Accepted |
 | [0119](0119-more-curves-and-sha-3.md) | More curves, Ed25519 and SHA-3 | Accepted |
-| [0120](0120-no-split-keys.md) | No split keys | Accepted |
+| [0120](0120-no-split-keys.md) | No split keys | Replaced by 0121 |
+| [0121](0121-a-key-in-parts.md) | A key in parts, all of who asks for them | Accepted |

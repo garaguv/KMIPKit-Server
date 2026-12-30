@@ -57,6 +57,7 @@ mod random;
 mod rekey;
 pub mod restored;
 mod signing;
+mod split;
 mod states;
 mod tell;
 pub mod tenants;
@@ -73,7 +74,7 @@ pub use material::APART as OTHER_CURVES;
 pub use users::SeenUser;
 
 /// The objects a client may have.
-pub const OBJECT_TYPES: [ObjectType; 8] = [
+pub const OBJECT_TYPES: [ObjectType; 9] = [
     ObjectType::Certificate,
     ObjectType::SymmetricKey,
     ObjectType::PublicKey,
@@ -82,6 +83,8 @@ pub const OBJECT_TYPES: [ObjectType; 8] = [
     ObjectType::OpaqueObject,
     ObjectType::PgpKey,
     ObjectType::CertificateRequest,
+    // Of a server whose backend joins the parts of a key, and of no other.
+    ObjectType::SplitKey,
 ];
 
 /// What the log says of who is of this tenant: nothing of the default one, as
@@ -264,6 +267,7 @@ pub struct Core {
     /// What [`Operations::list`] answers: what this backend can do.
     operations: Vec<Operation>,
     /// The profiles it fulfils, if the door does.
+    object_types: Vec<ObjectType>,
     profiles: Vec<ProfileName>,
     /// The objects a thread of this process is changing in the backend.
     /// The catalogue says the same to every node, by the time a row of the
@@ -349,6 +353,16 @@ impl Core {
         if capabilities.declares(Declared::DeriveKey) {
             operations.push(Operation::DeriveKey);
         }
+        let (splits, joins) = split::offered(capabilities);
+        if splits {
+            operations.push(Operation::CreateSplitKey);
+        }
+        if joins {
+            operations.push(Operation::JoinSplitKey);
+        }
+        let types = OBJECT_TYPES.iter().copied();
+        let types = types.filter(|of| joins || *of != ObjectType::SplitKey);
+        let object_types: Vec<ObjectType> = types.collect();
         match (
             settings.authorities.is_empty(),
             capabilities.declares(Declared::Sign),
@@ -389,7 +403,7 @@ impl Core {
             operations.push(Operation::SetDefaults);
         }
         let all = [&door::OPERATIONS, operations.as_slice()].concat();
-        let profiles = profiles::fulfilled(&all, &OBJECT_TYPES, capabilities);
+        let profiles = profiles::fulfilled(&all, &object_types, capabilities);
         // The door offers them to the clients that may have users.
         operations.extend(MAKE_USERS);
         // Until the task asks it: what whoever opened the gate was told.
@@ -402,6 +416,7 @@ impl Core {
             gate,
             settings,
             operations,
+            object_types,
             profiles,
             working: Mutex::default(),
             streams: Mutex::default(),
@@ -867,7 +882,7 @@ impl Operations for Core {
 
     /// Those a client registers, whatever the backend makes.
     fn object_types(&self) -> &[ObjectType] {
-        &OBJECT_TYPES
+        &self.object_types
     }
 
     fn profiles(&self) -> &[ProfileName] {
@@ -924,6 +939,8 @@ impl Operations for Core {
             Some(Operation::Encapsulate) => self.encapsulate(call),
             Some(Operation::Decapsulate) => self.decapsulate(call),
             Some(Operation::DeriveKey) => self.derive_key(call),
+            Some(Operation::CreateSplitKey) => self.create_split_key(call),
+            Some(Operation::JoinSplitKey) => self.join_split_key(call),
             Some(Operation::CreateCredential) => self.create_credential(call),
             Some(Operation::CreateGroup) => self.create_group(call),
             Some(Operation::CreateUser) => self.create_user(call),

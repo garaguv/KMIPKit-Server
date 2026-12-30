@@ -50,6 +50,7 @@ use super::pairs::is_on_one_of_them;
 use super::signing::{RSA_PROTECTS, unsupported};
 use super::{
     Core, Settings, attributes, backend_refusal, catalogue_refusal, key_block, material, oaep,
+    split,
 };
 use crate::door::{Call, Wrapping};
 use crate::extensions::AS_KEPT;
@@ -514,6 +515,10 @@ impl Core {
             (Some(ObjectType::SymmetricKey), _) => {
                 format.is_none_or(|format| format == KeyFormatType::Raw)
             }
+            // It says there which part it is, and in no other form.
+            (Some(ObjectType::SplitKey), WrapForm::KeyBlock) => {
+                format.is_none_or(|format| format == KeyFormatType::Raw)
+            }
             (Some(ObjectType::PrivateKey), WrapForm::AsKept) => format.is_none(),
             // Not said, it would be the default of its algorithm, which is another.
             (Some(ObjectType::PrivateKey), WrapForm::Pkcs8) => {
@@ -521,8 +526,8 @@ impl Core {
                 format.is_some_and(|format| format == KeyFormatType::Pkcs8)
             }
             _ => {
-                let why = "of what this server has, a symmetric key is wrapped; and a private one \
-                           with Encrypt or as the backend keeps it";
+                let why = "of what this server has, a symmetric key is wrapped; a private one with \
+                           Encrypt or as the backend keeps it; and a part of a key with TR-31";
                 return Err(refusal(ResultReason::InvalidObjectType, why));
             }
         };
@@ -549,7 +554,16 @@ impl Core {
             }
             _ => {}
         }
+        let is_a_part = object.object_type == ObjectType::SplitKey;
+        if is_a_part && is_over(object, kept).is_some() {
+            return Err(denied(
+                "a part of a key that is Deactivated or Compromised, or past its Protect Stop Date, \
+                 makes no key, and does not leave to make it in another place",
+            ));
+        }
         let narrower = match &header {
+            // Another mode would be that of another key than the rest of its parts.
+            _ if is_a_part => None,
             Some(header) if asked.form == WrapForm::KeyBlock => {
                 key_block::now_does(kept, header, is_over(object, kept).is_some())?
             }
@@ -685,7 +699,10 @@ impl Core {
         let Some(bytes) = registered.brought.wrapped.take() else {
             return Ok(None);
         };
+        let is_a_part = registered.brought.object_type == ObjectType::SplitKey;
         let (spec, usage) = (registered.came_as.take(), registered.usage);
+        // A part has no use of its own.
+        let usage = if is_a_part { Mask::default() } else { usage };
         let of_the_table = |refused| of_the_table(call.item.operation, refused);
         let data = object
             .key_block()
@@ -706,6 +723,7 @@ impl Core {
         self.wraps_so(asked.form, true)?;
         let class = match (registered.brought.object_type, asked.form) {
             (ObjectType::SymmetricKey, _) => KeyClass::Symmetric,
+            (ObjectType::SplitKey, WrapForm::KeyBlock) => KeyClass::Symmetric,
             (ObjectType::PrivateKey, WrapForm::AsKept) => KeyClass::Private,
             (ObjectType::PrivateKey, WrapForm::Pkcs8) => {
                 if registered.brought.format != Some(KeyFormatType::Pkcs8.into()) {
@@ -721,8 +739,8 @@ impl Core {
             }
             _ => {
                 return Err(not_here(
-                    "a symmetric key comes wrapped, and a private one with Encrypt or as the \
-                     backend keeps it",
+                    "a symmetric key comes wrapped, a private one with Encrypt or as the backend \
+                     keeps it, and a part of a key with TR-31",
                 ));
             }
         };
@@ -741,6 +759,9 @@ impl Core {
                     )
                 })?;
                 key_block::agrees(&wanted.given, &block.header, &mut wanted.extractable)?;
+                if registered.brought.object_type == ObjectType::SplitKey {
+                    split::says_all_of_it(&wanted.given, &block.header)?;
+                }
                 Some(block.header)
             }
             WrapForm::Rsa => {
@@ -978,6 +999,19 @@ fn came(
         }
         _ => {}
     }
+    // What the block says, whoever made it: a part is not taken for a key, nor for another part.
+    let part = facts.header.as_ref().and_then(|header| header.part());
+    let said = registered.brought.said.iter();
+    let said = said.chain(given).find_map(|given| match given {
+        Given::KeyPartIdentifier(number) => Some(*number),
+        _ => None,
+    });
+    if part.map(i32::from) != said {
+        return Err(wrong(
+            "the KeyVersionNumber of a key block says whether it has a part of a key and which one, \
+             from c1 to c9, and the object says another thing",
+        ));
+    }
     key_block::is_checked(given, facts)?;
     // What comes as the backend keeps it may have been a key that was not to leave, and
     // the object that said so is of another. So the word of the client is not enough.
@@ -997,7 +1031,13 @@ fn came(
     if incoming.asked.form == WrapForm::Pkcs8 {
         is_wrapped_in_pkcs8(Some(algorithm))?;
     }
-    let shell = material::shell_of_a_new_key(incoming.class, algorithm, length);
+    let of_a_part: Vec<Given> = registered.brought.said.to_vec();
+    let parts = first!(of_a_part, SplitKeyParts);
+    let shell = match said.zip(parts) {
+        Some(which) => material::shell_of_a_part(which, algorithm, length)
+            .map(|shell| (shell, KeyFormatType::Raw)),
+        None => material::shell_of_a_new_key(incoming.class, algorithm, length),
+    };
     let (shell, format) = shell.ok_or_else(|| backend("this server has no key like it"))?;
     let mut made = vec![
         Given::CryptographicAlgorithm(algorithm),
@@ -1024,6 +1064,13 @@ fn came(
             true => "AsKept",
             false => "Wrapped",
         }));
+    }
+    if said.is_some() {
+        let which = split::which_part(facts).ok_or_else(|| {
+            not_here("the backend does not say which key a part is, and nobody could tell it from others")
+        })?;
+        made.push(attributes::of_a_split_key(&which));
+        made.extend(of_a_part.into_iter().filter(split::says_which_part));
     }
     made.extend(facts.digests.iter().cloned().map(Given::Digest));
     made.extend(attributes::fixed(parameters, facts).map_err(backend)?);

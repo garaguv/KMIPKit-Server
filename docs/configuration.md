@@ -531,7 +531,7 @@ the answer says nothing about the server. A client with no `operations`
 gets in and may do nothing.
 
 **To use a key a client needs `Encrypt` and `Decrypt`**, `Sign` and
-`SignatureVerify`, `MAC` and `MACVerify`, or `Encapsulate` and `Decapsulate`; to make one `Create`, `CreateKeyPair` or `Register`, or `DeriveKey` from another; to
+`SignatureVerify`, `MAC` and `MACVerify`, or `Encapsulate` and `Decapsulate`; to make one `Create`, `CreateKeyPair` or `Register`, `DeriveKey` from another, or `CreateSplitKey` and `JoinSplitKey` in parts; to
 replace one `ReKey` or `ReKeyKeyPair`; and `Activate`: each is given by its name, and none brings another.
 `Hash`, `RNGRetrieve` and `RNGSeed` use no key.
 

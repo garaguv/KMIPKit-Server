@@ -22,11 +22,11 @@ use kmipkit_plugin::{
     AttributeChange, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue,
     CipherMac, Client, Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted,
     Cursor, Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate,
-    Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts,
-    KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, Oaep, ObjectId,
-    OptionalBlock, PluginInfo, PseudorandomFunction, RequestId, Sign, Signed, StateChange, Step,
-    Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
-    WrapForm, WrapKey, WrapWith, Wrapped,
+    Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, JoinKey, KeyBlockHeader, KeyClass,
+    KeyFacts, KeyPage, KeyPart, KeyRef, KeySpec, Listing, LoadedLibrary, Mac, Maced, Material,
+    Oaep, ObjectId, OptionalBlock, PluginInfo, PseudorandomFunction, RequestId, Sign, Signed,
+    StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified,
+    Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{
     LARGEST, OwnedContext, ROOM, SPOKEN, WireError, agree, largest_message, proto,
@@ -569,6 +569,17 @@ fn every_field_of_every_request_travels() {
             |m| m.read().map(|(ctx, asked)| (back(ctx), asked)),
             (owned.clone(), there),
         );
+        let part = |name: &str| KeyPart {
+            id: ObjectId(name.to_owned()),
+            key: key(),
+        };
+        let request = JoinKey::new(secret.clone(), vec![part("one"), part("two")]);
+        whole(
+            "JoinKeyRequest",
+            proto::JoinKeyRequest::new(ctx, &request),
+            |m| m.read().map(|(ctx, req)| (back(ctx), req)),
+            (owned.clone(), request),
+        );
         let mut request =
             DeriveKey::new(secret.clone(), DeriveMethod::Pbkdf2, &parameters, &HIDDEN);
         request.iv = Some(b"iv");
@@ -673,6 +684,7 @@ fn every_field_of_every_answer_travels() {
         EncapsulateReply: Encapsulated::new(Created::new(key(), facts()), vec![0x04, 0x45]);
         DecapsulateReply: Created::new(key(), facts());
         DeriveKeyReply: Created::new(key(), facts());
+        JoinKeyReply: Created::new(key(), facts());
         WrapKeyReply: wrapped();
         UnwrapKeyReply: Created::new(key(), facts());
         RandomReply: Secret::from(HIDDEN);
@@ -869,6 +881,7 @@ fn every_value_of_every_enumeration_travels() {
         L::WrapKey,
         L::UnwrapKey,
         L::DeriveKey,
+        L::JoinKey,
     ]
     .map(Support::new)
     .to_vec();
@@ -947,13 +960,14 @@ fn the_calls_keep_their_numbers() {
         L::WrapKey,
         L::UnwrapKey,
         L::DeriveKey,
+        L::JoinKey,
     ];
     let mut capabilities = capabilities();
     capabilities.supports = calls.map(Support::new).to_vec();
     let message = proto::CapabilitiesReply::new(capabilities).unwrap();
     let supports = message.capabilities.unwrap().supports;
     let numbers: Vec<_> = supports.iter().map(|support| support.call).collect();
-    let expected: Vec<_> = (1..=18).map(Some).collect();
+    let expected: Vec<_> = (1..=19).map(Some).collect();
     assert_eq!(numbers, expected);
     let message = proto::CapabilitiesReply::new(self::capabilities()).unwrap();
     let methods = message.capabilities.unwrap().derives;
@@ -1039,8 +1053,8 @@ fn a_value_that_is_not_known_is_an_error() {
         wrong(message.read())
     };
     assert_eq!(
-        with(|c| c.supports[0].call = Some(19)),
-        "Call 19 is not known"
+        with(|c| c.supports[0].call = Some(20)),
+        "Call 20 is not known"
     );
     assert_eq!(with(|c| c.derives.push(15)), "DeriveMethod 15 is not known");
     assert_eq!(

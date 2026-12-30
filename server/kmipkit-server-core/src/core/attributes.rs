@@ -204,11 +204,16 @@ const RULES: &[Rule] = &[
     // it from its *Create User*, and nobody changes it (`core/users.rs`).
     many(Tag::GroupLink).free(),
     server(Tag::InitialDate),
+    // KMIP 3.0, sections 4.30, 4.64, 4.65 and 4.66: those of a part of a key, which its object says in
+    // the three versions (the module `split`).
+    server(Tag::KeyPartIdentifier),
     server(Tag::KeyFormatType),
     many(Tag::KeyValueLocation).free(),
     // Section 4.28: only an object whose key the backend lost has it, and it
     // is false (`core/compare.rs`).
     server(Tag::KeyValuePresent),
+    // KMIP 3.0 alone: the parts that a key was made of.
+    many(Tag::JoinedSplitKeyPartsLink).free(),
     server(Tag::LastChangeDate),
     // Sections 4.30 of KMIP 2.1 and 4.34 of 3.0: the longest lease the
     // server gives, which is a setting of its operator.
@@ -258,6 +263,9 @@ const RULES: &[Rule] = &[
     server(Tag::ShortUniqueIdentifier),
     server(Tag::SignCounter),
     server(Tag::SignatureVerifyCounter),
+    server(Tag::SplitKeyMethod),
+    server(Tag::SplitKeyParts),
+    server(Tag::SplitKeyThreshold),
     server(Tag::State),
     server(Tag::UniqueIdentifier),
     server(Tag::X509CertificateIdentifier),
@@ -461,6 +469,7 @@ pub(super) fn copied(kept: &[Given]) -> Vec<Given> {
         Some(
             Tag::Link
             | Tag::CertificateRequestLink
+            | Tag::JoinedSplitKeyPartsLink
             | Tag::Fresh
             | Tag::OriginalCreationDate
             | Tag::RandomNumberGenerator,
@@ -688,6 +697,9 @@ const FIXED: (&str, &str) = ("y", "Fixed Cryptographic Parameters");
 const PUBLIC_KEY_HASH: (&str, &str) = ("y", "Public Key Hash");
 /// Of a secret that two keys share: which two and of what, for the same is made each time.
 const MADE_OF: (&str, &str) = ("y", "Made Of");
+/// Of a part of a key, which it is; and of the key that parts made, which they were.
+const SPLIT_KEY_HASH: (&str, &str) = ("y", "Split Key Hash");
+pub(super) const SPLIT_KEY_HASH_ROW: &str = "y:Split Key Hash";
 /// The names of the rows of the three ([`row_name`]).
 pub(super) const PUBLIC_KEY_HASH_ROW: &str = "y:Public Key Hash";
 pub(super) const SIGNED_HERE_ROW: &str = "y:Signed Here";
@@ -740,28 +752,53 @@ pub(super) fn signed_key_text(hash: &str) -> Given {
     })
 }
 
-/// The mark of a shared secret.
-pub(super) fn of_what(hash: &str) -> Given {
+/// The mark with this name and this hash.
+fn marked((vendor, name): (&str, &str), hash: &str) -> Given {
     Given::Vendor(VendorAttribute {
-        vendor_identification: MADE_OF.0.to_owned(),
-        attribute_name: MADE_OF.1.to_owned(),
+        vendor_identification: vendor.to_owned(),
+        attribute_name: name.to_owned(),
         attribute_value: Some(Value::TextString(hash.to_owned())),
     })
 }
 
-/// Of what a shared secret was made.
-pub(super) fn made_of(kept: &[Given]) -> Option<&str> {
+/// The hash of the mark with this name.
+fn hash_named<'a>(kept: &'a [Given], name: (&str, &str)) -> Option<&'a str> {
     let is_it = |given: &&Given| {
         matches!(given, Given::Vendor(one)
-            if (&one.vendor_identification[..], &one.attribute_name[..]) == MADE_OF)
+            if (&one.vendor_identification[..], &one.attribute_name[..]) == name)
     };
     kept.iter().find(is_it).and_then(hash_of)
+}
+
+/// The mark of a shared secret.
+pub(super) fn of_what(hash: &str) -> Given {
+    marked(MADE_OF, hash)
+}
+
+/// Of what a shared secret was made.
+pub(super) fn made_of(kept: &[Given]) -> Option<&str> {
+    hash_named(kept, MADE_OF)
+}
+
+/// The mark of a part of a key, or of the key that they made.
+pub(super) fn of_a_split_key(hash: &str) -> Given {
+    marked(SPLIT_KEY_HASH, hash)
+}
+
+pub(super) fn split_mark(kept: &[Given]) -> Option<&str> {
+    hash_named(kept, SPLIT_KEY_HASH)
 }
 
 /// Whether it is one of the marks, which say something of this server and of no other: an
 /// *Export* leaves them out, and an *Import* that brought one would be believed.
 pub(super) fn is_a_mark(given: &Given) -> bool {
-    let marks = [PUBLIC_KEY_HASH, SIGNED_HERE, SIGNED_KEY_HASH, MADE_OF];
+    let marks = [
+        PUBLIC_KEY_HASH,
+        SIGNED_HERE,
+        SIGNED_KEY_HASH,
+        MADE_OF,
+        SPLIT_KEY_HASH,
+    ];
     matches!(given, Given::Vendor(one)
         if marks.contains(&(&one.vendor_identification[..], &one.attribute_name[..])))
 }
@@ -1038,6 +1075,10 @@ pub(super) fn set(rows: &mut Vec<Attribute>, attribute: &Given) -> Result<(), Re
 
 /// An attribute as `version` writes it, if it can.
 fn spoken(attribute: &Given, version: Version) -> Option<Given> {
+    // The library writes them in any version, and KMIP 2.x has them in the object alone.
+    if version != Version::V3_0 && super::split::says_which_part(attribute) {
+        return None;
+    }
     let attribute = match attribute {
         // One attribute for each kind of link in KMIP 3.0.
         Given::Link(link) => link.to_attribute(version).ok()?,

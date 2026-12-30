@@ -74,6 +74,7 @@ it is a `Secret`.
 | `mac` | Makes a MAC with a key | `Call::Mac` |
 | `verify_mac` | Verifies a MAC with a key | `Call::VerifyMac` |
 | `derive_key` | Makes a key from another one | `Call::DeriveKey` and `derives` |
+| `join_key` | Makes a key of its parts | `Call::JoinKey`, with `headers` |
 | `random` | Gives random bytes from the backend | `Call::Random` |
 | `list_keys` | Lists the keys of the backend, a page at a time | `Call::ListKeys` and `listing` |
 | `find_key` | Finds the keys that have a label | `Call::FindKey`, with `labels` |
@@ -505,6 +506,20 @@ holds for `create_key` holds for the new one, which the request describes in `ne
 - The data may be the number of an account. **Do not write it**, nor in the detail of an error.
 - The base is refused if it is not for deriving. The server has looked already: it does nothing else, and is *Active*.
 
+## Keys in parts
+
+`join_key` makes a key of others that are in the backend, its parts: their exclusive or. **It answers a new key, and never its bytes**, and all that holds for `create_key` holds for it.
+
+- **Declare it for the keys that you join, and only if you do**, in this firmware and in this mode. It is apart from `headers`, which it needs. The server makes no part for a backend that would not join it.
+- **A part is a key whose header has a *Key Version Number* from `c1` to `c9`** (`KeyBlockHeader::part`). The server makes it with `create_key`, at random as any other, and brings it with `unwrap_key` in a key block. Its `usage` is empty: it does nothing but to be joined and to
+  leave in a key block, and any other call with it is refused.
+- **They come in their order**, `c1` first. The server has looked that they are all there, and that their algorithm, length, *Key Usage*, *Mode of Use* and *Exportability* are the same, and those of the new key: you may leave them as they are. If they are not, `BadParameters`, and nothing is made.
+- The *Key Version Number* of the new key is `00`. It has none of the optional blocks of its parts, and may have others of yours: say them in its facts.
+- **Refuse two parts with the same bytes**, if you see it: `BadParameters`. They cancel each other. The server refuses them by their `fingerprint` or, with none, by their check value, so **give one of the two**: of a part that has neither the server keeps nothing.
+- Refuse a key of 3DES that comes to have the same key of DES twice, if you see it.
+- **The parity of a key of 3DES that was joined may be any.** Two odd bytes make an even one. Leave it or set it: it is the same key.
+- What is made of parts that were made to stay stays.
+
 ## Errors
 
 A call answers a `BackendError`: a kind and a detail. The detail goes to
@@ -703,6 +718,7 @@ Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md),
 | What tells the bytes of a key from any others, and no attribute shows | `KeyFacts::fingerprint` |
 | The MACs of a block cipher | `cipher_macs`, and what the parameters of `mac` say: [above](#macs) |
 | A key made from another | `derive_key`, `derives` and `derives_with`: [above](#keys-that-are-derived) |
+| A key made of its parts | `join_key`: [above](#keys-in-parts) |
 
 **To take a plugin from 0.4 to 0.5**, compile it with the new package. No call it wrote has changed,
 and what it does not write answers `NotSupported`. If its keys leave wrapped and never in the clear,
@@ -818,7 +834,7 @@ reasons.
 
 `kmipkit-plugin-check` is the checker a plugin must pass. It takes a
 plugin and its configuration, calls the backend as the server would, and
-writes a report of twenty-two checks: each passed, failed, was not declared by
+writes a report of twenty-three checks: each passed, failed, was not declared by
 the backend, or was not tried ([`plugin-report.md`](plugin-report.md)). A check that
 needs a key takes one that your backend makes: a symmetric one or, if there is none, the
 private key of a pair.

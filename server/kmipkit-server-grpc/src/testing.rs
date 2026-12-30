@@ -308,6 +308,9 @@ fn perform(state: &State, name: &str, request: &[u8]) -> Vec<u8> {
         "DeriveKey" => call!(DeriveKeyRequest DeriveKeyReply, |ctx, id, key, req| {
             backend().derive_key(&ctx.as_context(), &id, &key, &req.as_derive_key())
         }),
+        "JoinKey" => call!(JoinKeyRequest JoinKeyReply, |ctx, req| {
+            backend().join_key(&ctx.as_context(), &req)
+        }),
         "WrapKey" => call!(WrapKeyRequest WrapKeyReply, |ctx, id, key, req| {
             backend().wrap_key(&ctx.as_context(), &id, &key, &req)
         }),

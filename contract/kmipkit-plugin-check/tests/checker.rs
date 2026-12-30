@@ -62,7 +62,7 @@ fn only_creates() -> Capabilities {
 fn the_fake_passes_every_check_but_the_endurance_part_and_none_is_skipped() {
     let report = run(&FakePlugin::new());
     assert!(report.passed(), "{report}");
-    assert_eq!(report.checks.len(), 22);
+    assert_eq!(report.checks.len(), 23);
     assert!(skipped(&report).is_empty(), "{report}");
     for check in &report.checks[..14] {
         assert_eq!(check.outcome, Outcome::Passed, "{report}");
@@ -85,7 +85,7 @@ fn the_fake_passes_every_check_but_the_endurance_part_and_none_is_skipped() {
 
     let text = report.to_string();
     assert!(
-        text.ends_with("17 passed, 0 failed, 0 not declared, 5 not tried"),
+        text.ends_with("18 passed, 0 failed, 0 not declared, 5 not tried"),
         "{text}"
     );
 }
@@ -166,11 +166,11 @@ fn the_report_as_json_says_the_same() {
     assert_eq!(json["signed"], false);
     assert_eq!(json["no_check_failed"], true);
     let totals = serde_json::json!({
-        "passed": 8, "failed": 0, "not_declared": 9, "not_tried": 5
+        "passed": 8, "failed": 0, "not_declared": 10, "not_tried": 5
     });
     assert_eq!(json["totals"], totals);
     let checks = json["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 22);
+    assert_eq!(checks.len(), 23);
     assert_eq!(checks[0]["number"], 1);
     assert_eq!(checks[0]["outcome"], "passed");
     assert_eq!(checks[0]["why"], serde_json::Value::Null);
@@ -201,7 +201,7 @@ fn the_report_says_what_was_skipped_because_it_is_not_declared() {
     assert!(report.passed(), "{report}");
     assert_eq!(
         skipped(&report),
-        [4, 6, 9, 10, 12, 13, 14, 21, 22],
+        [4, 6, 9, 10, 12, 13, 14, 21, 22, 23],
         "{report}"
     );
 
@@ -217,7 +217,7 @@ fn the_report_says_what_was_skipped_because_it_is_not_declared() {
         assert!(text.contains(why), "{why}: {text}");
     }
     assert!(
-        text.ends_with("8 passed, 0 failed, 9 not declared, 5 not tried"),
+        text.ends_with("8 passed, 0 failed, 10 not declared, 5 not tried"),
         "{text}"
     );
     assert!(
@@ -235,7 +235,7 @@ fn a_backend_that_only_imports_is_checked_with_imported_keys() {
     assert!(report.passed(), "{report}");
     assert_eq!(
         skipped(&report),
-        [4, 6, 9, 10, 12, 13, 14, 21, 22],
+        [4, 6, 9, 10, 12, 13, 14, 21, 22, 23],
         "{report}"
     );
 }
@@ -249,7 +249,7 @@ fn a_backend_that_makes_no_key_passes_what_needs_none() {
     // What is left: the declarations, the feature, the deadline.
     assert_eq!(
         skipped(&report),
-        [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 21, 22],
+        [2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 21, 22, 23],
         "{report}"
     );
 }
@@ -652,6 +652,11 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "has another fingerprint than it had",
     ),
     (
+        Fault::FingerprintsTheAlgorithm,
+        21,
+        "as a key of AES and as one of HMAC",
+    ),
+    (
         Fault::FingerprintsAllAlike,
         21,
         "and tells it from any other",
@@ -690,6 +695,39 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     ),
     (Fault::SaysAnotherDerivedKey, 22, "and its facts say"),
     (Fault::DerivesInNoWay, 22, "the two must agree"),
+    (Fault::DuplicatesOnRepeat, 23, "again with the identifier"),
+    (
+        Fault::SaysExtractable,
+        23,
+        "of parts that were made to stay",
+    ),
+    (Fault::HidesItsHeader, 23, "a part of a key was made"),
+    (Fault::ExportsMoreThanAsked, 23, "a part of a key was made"),
+    (
+        Fault::ExportsOtherBytes,
+        23,
+        "the exclusive or of its parts",
+    ),
+    (Fault::MakesAnotherHeader, 23, "a part of a key was made"),
+    (
+        Fault::JoinsWithoutTheLast,
+        23,
+        "the exclusive or of its parts",
+    ),
+    (Fault::JoinsAnything, 23, "of parts in another order"),
+    (Fault::JoinsTwins, 23, "which have one fingerprint"),
+    (
+        Fault::FreesWhatIsJoined,
+        23,
+        "of parts that were made to stay",
+    ),
+    (Fault::UsesAPart, 23, "with a part of a key"),
+    (
+        Fault::JoinsWithNoHeaders,
+        22,
+        "have nothing of what a key block says",
+    ),
+    (Fault::JoinsWithNoHeaders, 23, "and headers is not"),
 ];
 
 /// Each way of being wrong is caught by its check, and by no other.
@@ -818,6 +856,20 @@ fn a_base_gets_to_the_backend_as_it_can() {
             .contains("DukptInitialKey, gives another key"),
         "{report}"
     );
+}
+
+/// A device that makes the fingerprint with the cipher of the key has two for the same bytes, and that
+/// is well if it derives by no method that takes them as they are.
+#[test]
+fn a_fingerprint_may_be_of_the_algorithm_too() {
+    let mut can = FakePlugin::full_capabilities();
+    can.derives = vec![
+        kmipkit_plugin::DeriveMethod::DukptInitialKey,
+        kmipkit_plugin::DeriveMethod::Encrypt,
+    ];
+    let fake = FakePlugin::new().with_capabilities(can);
+    let report = run(&fake.with_fault(Fault::FingerprintsTheAlgorithm));
+    assert!(report.passed(), "{report}");
 }
 
 /// What is not promised is not asked for.
@@ -1438,7 +1490,7 @@ impl Backend for Panics {
 
 fn all_fail_with(plugin: &Broken, why: &str) {
     let report = run(plugin);
-    assert_eq!(failed(&report), (1..=22).collect::<Vec<u8>>(), "{report}");
+    assert_eq!(failed(&report), (1..=23).collect::<Vec<u8>>(), "{report}");
     assert!(report.to_string().contains(why), "{report}");
 }
 
@@ -1497,7 +1549,7 @@ fn a_plugin_that_panics_when_it_opens_again_is_checked_no_more() {
             _ => panic!("no settings"),
         },
     });
-    assert_eq!(failed(&report).len(), 22, "{report}");
+    assert_eq!(failed(&report).len(), 23, "{report}");
     let Outcome::Failed(first) = &report.checks[0].outcome else {
         panic!("{report}")
     };
@@ -1528,7 +1580,7 @@ impl Plugin for Nameless {
 #[test]
 fn a_plugin_that_panics_when_asked_who_it_is_fails_every_check() {
     let report = run(&Nameless);
-    assert_eq!(failed(&report).len(), 22, "{report}");
+    assert_eq!(failed(&report).len(), 23, "{report}");
     assert!(
         report.to_string().contains("the plugin panicked: no name"),
         "{report}"
@@ -1550,5 +1602,5 @@ fn a_backend_that_panics_fails_the_check_and_not_the_checker() {
             .contains("the plugin panicked: a defect of the plugin"),
         "{report}"
     );
-    assert_eq!(report.checks.len(), 22);
+    assert_eq!(report.checks.len(), 23);
 }

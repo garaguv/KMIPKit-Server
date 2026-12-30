@@ -129,6 +129,34 @@ fn decimalised(digits: &[u8]) -> Result<Vec<u8>, BackendError> {
     Ok(first.chain(then).take(16).collect())
 }
 
+/// The key that `join_key` makes of these parts: their exclusive or, with the parity of DES.
+///
+/// # Errors
+///
+/// [`BadParameters`](ErrorKind::BadParameters): they are not of one length, two are the same, or
+/// the key of 3DES has the same key of DES twice.
+pub fn joined(spec: &KeySpec, parts: &[&[u8]]) -> Result<Vec<u8>, BackendError> {
+    let mask = match spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into()) {
+        true => 0xFE,
+        false => 0xFF,
+    };
+    let bare = |part: &&[u8]| part.iter().map(|byte| byte & mask).collect::<Vec<_>>();
+    let parts: Vec<Vec<u8>> = parts.iter().map(bare).collect();
+    let mut key = vec![0; parts.first().map_or(0, Vec::len)];
+    for (at, part) in parts.iter().enumerate() {
+        if part.len() != key.len() || parts[..at].contains(part) {
+            return Err(bad(
+                "the parts of a key have its length, and are not the same",
+            ));
+        }
+        key.iter_mut().zip(part).for_each(|(a, b)| *a ^= b);
+    }
+    if mask == 0xFE {
+        as_des(&mut key)?;
+    }
+    Ok(key)
+}
+
 /// Gives each byte of a key of DES its parity, and refuses one that is weaker than it says.
 fn as_des(key: &mut [u8]) -> Result<(), BackendError> {
     for byte in &mut *key {

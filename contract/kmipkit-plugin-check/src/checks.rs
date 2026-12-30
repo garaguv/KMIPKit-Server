@@ -18,10 +18,10 @@ use kmipkit_plugin::kmipkit::spec::{
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, Config, Context, CreateKey,
     Created, Crypt, Cursor, Decapsulate, DeriveKey, DeriveMethod, DestroyKind, Destroyed,
-    Direction, Encapsulate, ErrorKind, Feature, Found, Health, ImportKey, KeyClass, KeyFacts,
-    KeyRef, KeySpec, Listing, Mac, Material, Oaep, ObjectId, Plugin, RequestId, Sign, StateChange,
-    Step, Storage, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verify, VerifyMac, WrapKey, WrapWith,
-    is_the_way,
+    Direction, Encapsulate, ErrorKind, Feature, Found, Health, ImportKey, JoinKey, KeyClass,
+    KeyFacts, KeyPart, KeyRef, KeySpec, Listing, Mac, Material, Oaep, ObjectId, Plugin, RequestId,
+    Sign, StateChange, Step, Storage, StreamRef, ToSign, UnwrapKey, UnwrapWith, Verify, VerifyMac,
+    WrapKey, WrapWith, is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey, EcPoint};
 use openssl::hash::{MessageDigest, hash};
@@ -89,6 +89,7 @@ mod cipher_macs;
 mod curves;
 mod derived;
 mod endurance;
+mod joined;
 mod wrapped;
 
 /// A call that must work.
@@ -617,7 +618,7 @@ fn compromised() -> StateChange {
 type Check = fn(&mut Run<'_>) -> Checked;
 
 /// The checks, in order, each with what it checks.
-pub(crate) const CHECKS: [(&str, Check); 22] = [
+pub(crate) const CHECKS: [(&str, Check); 23] = [
     (
         "What is declared works, and what is not declared answers NotSupported",
         declared_works,
@@ -699,6 +700,10 @@ pub(crate) const CHECKS: [(&str, Check); 22] = [
     (
         "A key that is derived is the right one, and stays if its base does",
         derived::derived_keys,
+    ),
+    (
+        "A key that is made of its parts is their exclusive or, and a part does nothing else",
+        joined::joined_keys,
     ),
 ];
 
@@ -889,6 +894,15 @@ fn declared_works(run: &mut Run<'_>) -> Checked {
         let request = Encapsulate::new(secret.clone(), &nothing, b"key");
         let answer = backend.encapsulate(&ctx, &request).map(|made| made.secret);
         created.extend(not_declared("encapsulate", answer, &mut wrong));
+    }
+    if !run.declares(Call::JoinKey) {
+        let part = KeyPart {
+            id: id.clone(),
+            key: key.clone(),
+        };
+        let request = JoinKey::new(secret.clone(), vec![part.clone(), part]);
+        let answer = backend.join_key(&ctx, &request);
+        created.extend(not_declared("join_key", answer, &mut wrong));
     }
     if !run.declares(Call::DeriveKey) {
         let request = DeriveKey::new(secret.clone(), DeriveMethod::Hash, &nothing, b"");
@@ -2297,12 +2311,7 @@ impl Run<'_> {
     /// Whether the backend declares a call for keys like this one, or for
     /// any.
     fn declares_for(&self, call: Call, spec: &KeySpec) -> bool {
-        self.capabilities.supports.iter().any(|support| {
-            support.call == call
-                && support.class.is_none_or(|class| class == spec.class)
-                && (support.algorithm.is_none() || support.algorithm == spec.algorithm)
-                && (support.lengths.is_empty() || support.lengths.contains(&spec.length_bits))
-        })
+        self.capabilities.declares_for(call, spec)
     }
 
     /// Takes note of a new key, and activates it as the server does before

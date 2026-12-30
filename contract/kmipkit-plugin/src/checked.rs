@@ -10,6 +10,7 @@ use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, RecommendedCurve, T
 use crate::backend::Backend;
 use crate::derive::{DeriveKey, DeriveMethod};
 use crate::error::{BackendError, ErrorKind};
+use crate::join::{JoinKey, MOST_PARTS};
 use crate::key_block::KeyBlockHeader;
 use crate::types::{
     AttributeChange, Call, Capabilities, Context, CreateKey, Created, Crypt, Crypted, Cursor,
@@ -561,6 +562,16 @@ impl Backend for Checked {
         self.backend.derive_key(ctx, id, key, req)
     }
 
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        self.declared(ctx, Call::JoinKey, "join_key")?;
+        if !(2..=MOST_PARTS).contains(&req.parts.len()) {
+            let why = format!("a key has from 2 to {MOST_PARTS} parts");
+            return Err(BackendError::new(ErrorKind::BadParameters, why));
+        }
+        self.header_is_heard(req.new.header.as_ref())?;
+        self.backend.join_key(ctx, req)
+    }
+
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
         self.declared(ctx, Call::Random, "random")?;
         // The answer is as large as what is asked.
@@ -627,6 +638,7 @@ mod tests {
     use kmipkit::spec::{CryptographicUsageMask, ProtectionStorageMask};
 
     use super::*;
+    use crate::join::KeyPart;
     use crate::types::{
         CipherMac, Feature, KeyClass, KeySpec, RequestId, Storage, Support, UnwrapWith, WrapWith,
     };
@@ -815,6 +827,10 @@ mod tests {
             self.called(Created::new(KeyRef(vec![1]), KeyFacts::new(spec(), true)))
         }
 
+        fn join_key(&self, _: &Context<'_>, _: &JoinKey) -> Result<Created, BackendError> {
+            self.called(Created::new(KeyRef(vec![1]), KeyFacts::new(spec(), true)))
+        }
+
         fn random(&self, _: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
             let more = usize::from(self.backwards);
             self.called(Secret::new(vec![0; bytes as usize + more]))
@@ -842,7 +858,7 @@ mod tests {
     }
 
     const LIMIT: u32 = 64;
-    const CALLS: [Call; 18] = [
+    const CALLS: [Call; 19] = [
         Call::CreateKey,
         Call::ImportKey,
         Call::ExportKey,
@@ -861,7 +877,35 @@ mod tests {
         Call::WrapKey,
         Call::UnwrapKey,
         Call::DeriveKey,
+        Call::JoinKey,
     ];
+
+    fn parts(count: usize) -> Vec<KeyPart> {
+        let part = KeyPart {
+            id: ObjectId("a part".to_owned()),
+            key: KeyRef(vec![1]),
+        };
+        vec![part; count]
+    }
+
+    /// A key has from two to nine parts, or the backend is not asked.
+    #[test]
+    fn a_key_has_from_two_to_nine_parts() {
+        let (backend, calls) = wrap(everything_declared(), 8);
+        for count in 0..12 {
+            let before = calls.load(Ordering::SeqCst);
+            let new = CreateKey::new(
+                ObjectId("a key".to_owned()),
+                spec(),
+                CryptographicUsageMask::ENCRYPT,
+                true,
+            );
+            let made = backend.join_key(&context(&[]), &JoinKey::new(new, parts(count)));
+            let good = (2..=MOST_PARTS).contains(&count);
+            assert_eq!(made.is_ok(), good, "{count}");
+            assert_eq!(calls.load(Ordering::SeqCst) - before, u32::from(good));
+        }
+    }
 
     fn nothing_declared() -> Capabilities {
         let mut capabilities =
@@ -1008,6 +1052,10 @@ mod tests {
                 )),
             ),
             (
+                "join_key",
+                kind(backend.join_key(ctx, &JoinKey::new(create.clone(), parts(2)))),
+            ),
+            (
                 "wrap_key",
                 kind(backend.wrap_key(ctx, &id, &key, &WrapKey::new(WrapWith::AsKept))),
             ),
@@ -1029,7 +1077,7 @@ mod tests {
         for (call, error) in call_all(backend.as_ref(), &context(&known)) {
             assert_eq!(error, None, "{call}");
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 22);
+        assert_eq!(calls.load(Ordering::Relaxed), 23);
         assert_eq!(backend.health(Instant::now()), Health::Ok);
         assert_eq!(backend.capabilities(), everything_declared());
     }
@@ -1575,6 +1623,6 @@ mod tests {
         for (call, error) in call_all(twice.as_ref(), &context(&[])) {
             assert_eq!(error, None, "{call}");
         }
-        assert_eq!(calls.load(Ordering::Relaxed), 22);
+        assert_eq!(calls.load(Ordering::Relaxed), 23);
     }
 }

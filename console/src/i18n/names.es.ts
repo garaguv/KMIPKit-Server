@@ -19,6 +19,7 @@ export const es: Names & typeof en = {
     "call.ExportKey": "Entrega el material de una clave",
     "call.FindKey": "Busca las claves que tienen una etiqueta",
     "call.ImportKey": "Guarda una clave creada en otro sitio",
+    "call.JoinKey": "Crea una clave a partir de sus partes",
     "call.ListKeys": "Enumera las claves que tiene",
     "call.Mac": "Calcula un MAC",
     "call.Random": "Da bytes aleatorios",

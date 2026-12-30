@@ -261,12 +261,12 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
          KMIPKIT_KEY_ROLE_TYPE_CVK}};
     static const uint32_t wraps[] = {KMIPKIT_WRAP_KEY_BLOCK, KMIPKIT_WRAP_RSA,
                                      KMIPKIT_WRAP_AS_KEPT, KMIPKIT_WRAP_PKCS8};
-    kmipkit_support supports[18];
+    kmipkit_support supports[19];
     kmipkit_loaded loaded = {"/lib/acme.so", {0}};
     kmipkit_capabilities can;
     CHECK(backend == &backend_of_this);
     memset(supports, 0, sizeof(supports));
-    for (uint32_t at = 0; at < 18; at++)
+    for (uint32_t at = 0; at < 19; at++)
         supports[at].call = at + 1;
     supports[0].key_class = KMIPKIT_CLASS_SYMMETRIC;
     supports[0].algorithm = KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES;
@@ -286,7 +286,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.keeps_count = 3;
     can.destroy = KMIPKIT_DESTROY_SCHEDULED;
     can.supports = supports;
-    can.supports_count = 18;
+    can.supports_count = 19;
     can.loaded = &loaded;
     can.loaded_count = 1;
     can.oaep = oaep;
@@ -675,6 +675,15 @@ static uint32_t derive_key(void *backend, kmipkit_call *call, const char *id, km
     return create_key(backend, call, request->new_key);
 }
 
+static uint32_t join_key(void *backend, kmipkit_call *call, const kmipkit_joining *request)
+{
+    CHECK(request->size == sizeof(kmipkit_joining));
+    CHECK(request->parts_count == 2);
+    CHECK(is(request->parts[0].id, "one") && same(request->parts[0].key, "first"));
+    CHECK(is(request->parts[1].id, "two") && same(request->parts[1].key, "second"));
+    return create_key(backend, call, request->new_key);
+}
+
 const kmipkit_plugin *kmipkit_plugin_entry(void)
 {
     static const kmipkit_plugin plugin = {
@@ -708,6 +717,7 @@ const kmipkit_plugin *kmipkit_plugin_entry(void)
         .wrap_key = wrap_key,
         .unwrap_key = unwrap_key,
         .derive_key = derive_key,
+        .join_key = join_key,
     };
     return &plugin;
 }

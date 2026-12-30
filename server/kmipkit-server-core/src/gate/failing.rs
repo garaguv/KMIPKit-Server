@@ -7,8 +7,8 @@ use kmipkit::Secret;
 use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Capabilities, Context, CreateKey, Created, Crypt,
     Crypted, Cursor, Decapsulate, DeriveKey, Destroyed, Encapsulate, Encapsulated, ErrorKind,
-    Found, Health, ImportKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign,
-    Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
+    Found, Health, ImportKey, JoinKey, KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId,
+    Sign, Signed, StateChange, UnwrapKey, Verified, Verify, VerifyMac, WrapKey, Wrapped,
 };
 
 /// How a call to the backend is cut.
@@ -349,6 +349,10 @@ impl Backend for FailingBackend {
         req: &DeriveKey<'_>,
     ) -> Result<Created, BackendError> {
         self.cut("derive_key", || self.inner.derive_key(ctx, id, key, req))
+    }
+
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        self.cut("join_key", || self.inner.join_key(ctx, req))
     }
 
     fn wrap_key(

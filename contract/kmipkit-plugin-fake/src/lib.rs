@@ -28,7 +28,7 @@
 //!
 //! use kmipkit_plugin::kmipkit::spec::{CryptographicAlgorithm, CryptographicUsageMask};
 //! use kmipkit_plugin::{
-//!     Config, Context, CreateKey, ErrorKind, KeyClass, KeySpec, ObjectId, Plugin, RequestId,
+//!     Config, Context, CreateKey, ErrorKind, JoinKey, KeyClass, KeySpec, ObjectId, Plugin, RequestId,
 //! };
 //! use kmipkit_plugin_fake::FakePlugin;
 //!
@@ -72,10 +72,11 @@ use kmipkit_plugin::{
     AttributeChange, Backend, BackendError, Call, Capabilities, CheckMethod, CheckValue, CipherMac,
     Config, Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DeriveKey,
     DeriveMethod, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Found,
-    Health, ImportKey, KeyBlock, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
-    Listing, Mac, Maced, Material, MaterialForm, ObjectId, OptionalBlock, Plugin, PluginInfo, Sign,
-    Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
-    Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, checked, is_the_way,
+    Health, ImportKey, JoinKey, KeyBlock, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef,
+    KeySpec, Listing, Mac, Maced, Material, MaterialForm, ObjectId, OptionalBlock, Plugin,
+    PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey,
+    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, checked,
+    is_the_way,
 };
 use openssl::bn::{BigNum, BigNumContext};
 use openssl::cipher as ossl_cipher;
@@ -381,6 +382,9 @@ pub enum Fault {
     KeepsHalfOfAnother,
     /// The fingerprint of a key is another for each object that has it (21).
     FingerprintsTheObject,
+    /// It is another for the same bytes in another algorithm, and the backend derives by methods
+    /// that take any bytes (21).
+    FingerprintsTheAlgorithm,
     /// It is one for all the keys (21).
     FingerprintsAllAlike,
     /// It is as short as a check value (21).
@@ -401,6 +405,18 @@ pub enum Fault {
     SaysAnotherDerivedKey,
     /// `derive_key` is declared, and none of its methods (22).
     DerivesInNoWay,
+    /// The last part of a key is left out (23).
+    JoinsWithoutTheLast,
+    /// What are not the parts of the key, each in its place, are joined (23).
+    JoinsAnything,
+    /// Two parts with the same bytes are joined (23).
+    JoinsTwins,
+    /// What is made of a part that was made to stay leaves (23).
+    FreesWhatIsJoined,
+    /// A part of a key encrypts (23).
+    UsesAPart,
+    /// `join_key` is declared and `headers` is not (23).
+    JoinsWithNoHeaders,
     /// Which MAC of ISO 9797-1 is asked for is passed over: it makes that of algorithm 1
     /// (13).
     IgnoresWhichMac,
@@ -420,7 +436,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 117] = [
+    pub const ALL: [Fault; 124] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -528,6 +544,7 @@ impl Fault {
         Fault::IgnoresTheTagLength,
         Fault::VerifiesAShorterMac,
         Fault::FingerprintsTheObject,
+        Fault::FingerprintsTheAlgorithm,
         Fault::FingerprintsAllAlike,
         Fault::ShortFingerprint,
         Fault::DerivesAtRandom,
@@ -538,6 +555,12 @@ impl Fault {
         Fault::DerivesWeakDes,
         Fault::SaysAnotherDerivedKey,
         Fault::DerivesInNoWay,
+        Fault::JoinsWithoutTheLast,
+        Fault::JoinsAnything,
+        Fault::JoinsTwins,
+        Fault::FreesWhatIsJoined,
+        Fault::UsesAPart,
+        Fault::JoinsWithNoHeaders,
     ];
 }
 
@@ -622,6 +645,7 @@ impl FakePlugin {
         match fault {
             Fault::WrapsInNoForm => self.capabilities.wraps.clear(),
             Fault::DerivesInNoWay => self.capabilities.derives.clear(),
+            Fault::JoinsWithNoHeaders => self.capabilities.headers = false,
             Fault::HasNoName => self.capabilities.identity = Some(String::new()),
             Fault::ForgetsItWaits => self.capabilities.destroy = DestroyKind::Scheduled,
             Fault::RefusesItsParameters => self.fixes = Some(Vec::new()),
@@ -794,6 +818,11 @@ impl FakePlugin {
             CipherMac::cbc_mac(des, Some(KeyRoleType::Mac97973)),
         ];
         capabilities.supports.push(Support::new(Call::DeriveKey));
+        for (algorithm, sizes) in [(cipher, &sizes[..]), (des, &[112])] {
+            let algorithm = Some(algorithm.into());
+            let join = Support::keys(Call::JoinKey, KeyClass::Symmetric, algorithm, sizes);
+            capabilities.supports.push(join);
+        }
         capabilities.derives = vec![
             DeriveMethod::Encrypt,
             DeriveMethod::Hash,
@@ -1743,6 +1772,10 @@ impl FakeBackend {
             if des {
                 bytes.iter_mut().for_each(|byte| *byte &= 0xFE);
             }
+            if self.has(Fault::FingerprintsTheAlgorithm) {
+                let of = key.spec.algorithm.map_or(0, Enumerated::value);
+                bytes.extend(of.to_be_bytes());
+            }
             if self.has(Fault::FingerprintsTheObject) {
                 bytes.extend(key.id.0.as_bytes());
             }
@@ -1848,6 +1881,9 @@ impl FakeBackend {
         let one_use = new.spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into());
         // Nor in one that others are derived from.
         let one_use = one_use || new.usage == CryptographicUsageMask::DERIVE_KEY;
+        // Nor in a part of a key, which has none.
+        let part = new.header.as_ref().and_then(KeyBlockHeader::part);
+        let one_use = one_use || part.is_some();
         if !matches!(new.spec.class, KeyClass::Symmetric | KeyClass::Private) || one_use {
             return Ok(Vec::new());
         }
@@ -1923,7 +1959,9 @@ impl FakeBackend {
                 format!("a key that is {:?} is not used", found.state),
             ));
         }
-        if !found.usage.contains(needed) {
+        let header = found.header.as_ref();
+        let is_a_part = header.and_then(KeyBlockHeader::part).is_some();
+        if !found.usage.contains(needed) && !(is_a_part && self.has(Fault::UsesAPart)) {
             return Err(error(
                 ErrorKind::Denied,
                 "the usage mask of the key does not allow it",
@@ -3070,6 +3108,50 @@ impl Backend for FakeBackend {
             created.facts.spec.length_bits += 8;
         }
         Ok(created)
+    }
+
+    fn join_key(&self, ctx: &Context<'_>, req: &JoinKey) -> Result<Created, BackendError> {
+        self.enter(ctx)?;
+        supported(&req.new.spec)?;
+        let (mut new, mut parts, mut stays) = (req.new.clone(), Vec::new(), false);
+        let any = self.has(Fault::JoinsAnything);
+        let said = |header: &KeyBlockHeader| (header.usage.clone(), header.mode_of_use);
+        let whole = new
+            .header
+            .as_ref()
+            .filter(|it| it.part().is_none())
+            .map(said);
+        for (at, part) in req.parts.iter().enumerate() {
+            let mut store = self.store();
+            let (_, found) = key_of(&mut store, &part.id, &part.key)?;
+            let header = found.header.as_ref();
+            let number = header.and_then(KeyBlockHeader::part).map(usize::from);
+            let is_it = number == Some(at + 1)
+                && whole.is_some()
+                && header.map(said) == whole
+                && found.spec == new.spec;
+            if !is_it && !any {
+                let why = "these are not the parts of the key, each in its place";
+                return Err(error(ErrorKind::BadParameters, why));
+            }
+            stays |= !found.extractable;
+            parts.push(found.material.to_vec());
+        }
+        if stays && !self.has(Fault::FreesWhatIsJoined) {
+            new.extractable = false;
+        }
+        if self.has(Fault::JoinsWithoutTheLast) {
+            parts.pop();
+        }
+        let twins = parts.first() == parts.last();
+        let bytes: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+        let made = match kmipkit_plugin_check::joined(&new.spec, &bytes) {
+            Err(_) if any || (self.has(Fault::JoinsTwins) && twins) => {
+                vec![1; bytes_of(&new.spec)]
+            }
+            made => made?,
+        };
+        self.keep(&new, made.into(), None)
     }
 
     fn random(&self, ctx: &Context<'_>, bytes: u32) -> Result<Secret<Vec<u8>>, BackendError> {
