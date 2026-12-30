@@ -53,9 +53,9 @@ pub const MOST_PKCS8: usize = 6 * 1024;
 /// gives the public half that it says: that of anybody. Of Ed25519 and ML-KEM it makes the public
 /// half itself.
 ///
-/// **What costs is done last**, with numbers that are no longer than those of a key
-/// ([`goes_together`]): whoever sends a key chooses each of them, and to test whether one is prime takes
-/// a time that grows with the cube of its length.
+/// **What costs is done last**, with numbers that are no longer than those of a key: whoever sends
+/// it chooses each of them, and to test whether one is prime takes a time that grows with the cube of
+/// its length.
 pub fn whole_key(pkcs8: &[u8]) -> Option<PKey<Private>> {
     if pkcs8.len() > MOST_PKCS8 {
         return None;

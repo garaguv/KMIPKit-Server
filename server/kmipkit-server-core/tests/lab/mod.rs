@@ -735,7 +735,8 @@ impl Software {
         static LABS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let lab = LABS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let name = format!("lab-{}-{lab}", std::process::id());
-        let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let folder = option_env!("CARGO_TARGET_TMPDIR").expect("the fuzzers do not use it");
+        let folder = std::path::Path::new(folder).join(name);
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         kmipkit_plugin_software::create_master_key_file(&folder.join("master.key")).unwrap();
