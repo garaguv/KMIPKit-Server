@@ -8,8 +8,9 @@
 //!   object; the PKCS#8 of a private key.
 //! - **The rest stays in the catalogue**: the object as KMIP 2.1 writes
 //!   it, without its secret. It is what [`Object::public`] holds, and here
-//!   it is called the *shell*. A certificate and a public key have
-//!   nothing secret, and their shell is the whole of them.
+//!   it is called the *shell*. A certificate, a request for one and a public key
+//!   have nothing secret, and their shell is the whole of them; and so is that of a
+//!   *PGP Key* whose text is seen to have none (the module [`pgp`]).
 //!
 //! *Get* opens the shell and pours the secret back in. So what a client
 //! registered is what it gets, item by item: its *Key Format Type*, its
@@ -34,11 +35,13 @@ use kmipkit::protocol::attributes::{
     CryptographicDomainParameters, Digest, X509CertificateIdentifier, X509CertificateIssuer,
     X509CertificateSubject,
 };
-use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject, SecretData};
+use kmipkit::protocol::objects::{
+    CertificateRequest, KeyBlock, KeyMaterial, KeyValue, ManagedObject, SecretData,
+};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
-    CertificateType, CryptographicAlgorithm, DigitalSignatureAlgorithm, Enumeration,
-    HashingAlgorithm, KeyCompressionType, KeyFormatType, ObjectType, RecommendedCurve,
+    CertificateRequestType, CertificateType, CryptographicAlgorithm, DigitalSignatureAlgorithm,
+    Enumeration, HashingAlgorithm, KeyCompressionType, KeyFormatType, ObjectType, RecommendedCurve,
     ResultReason, SecretDataType, Tag,
 };
 use kmipkit::ttlv::{self, Ttlv, Value};
@@ -47,7 +50,7 @@ use kmipkit_plugin::{KeyClass, Material};
 use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private, Public};
 use openssl::stack::Stack;
-use openssl::x509::{GeneralName, GeneralNameRef, X509, X509NameRef};
+use openssl::x509::{GeneralName, GeneralNameRef, X509, X509NameRef, X509Req};
 
 use super::attributes::{KEPT_AS, is_public};
 use super::catalogue_refusal;
@@ -56,6 +59,7 @@ use crate::door::Call;
 
 mod keys;
 pub(super) mod ml_kem;
+mod pgp;
 
 pub(super) use keys::{algorithm_of, bits_of, curve_for, curve_of};
 
@@ -264,6 +268,10 @@ pub(super) fn emptied_shell(shell: &[u8]) -> Option<Vec<u8>> {
     match &mut object {
         ManagedObject::PublicKey(block) => *block = emptied(block),
         ManagedObject::Certificate(certificate) => certificate.certificate_value = Vec::new(),
+        ManagedObject::CertificateRequest(request) => {
+            request.certificate_request_value = Vec::new();
+        }
+        ManagedObject::PgpKey(key) => key.key_block = emptied(&key.key_block),
         _ => {}
     }
     shell_of(&object).ok()
@@ -445,6 +453,36 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
             said.push(certificate_digest(hash.to_vec()));
             (None, object.clone(), None)
         }
+        ManagedObject::CertificateRequest(request) => {
+            said = said_by_request(request)?;
+            said.push(digest(
+                &request.certificate_request_value,
+                Some(KeyFormatType::Pkcs10.into()),
+            ));
+            (None, object.clone(), None)
+        }
+        ManagedObject::PgpKey(key) => {
+            // It is kept as it came. Its algorithm and its length are the client's
+            // word: the text is not read for them.
+            let block = &key.key_block;
+            let format = block.key_format_type;
+            if format.known() != Some(KeyFormatType::Raw) {
+                return Err(format_not_taken(block, "a PGP key"));
+            }
+            let bytes = secret(block, "a PGP key")?;
+            said = said_by(block);
+            said.push(digest(&bytes, Some(format)));
+            if pgp::is_public(&bytes) {
+                (None, object.clone(), Some(format))
+            } else {
+                let mut shell = key.clone();
+                shell.key_block = emptied(block);
+                // The contract has no class for it: bytes that the backend does not
+                // read.
+                let secret = Material::clear(KeyClass::Opaque, bytes);
+                (Some(secret), ManagedObject::PgpKey(shell), Some(format))
+            }
+        }
         ManagedObject::PrivateKey(block) => {
             let format = block.key_format_type;
             let key = private_key_in(block)?;
@@ -477,6 +515,53 @@ pub(super) fn brought(object: &ManagedObject) -> Result<Brought, Refusal> {
         format,
         said,
     })
+}
+
+/// What a certificate request says of itself: who it is of, and its key. KMIP 3.0
+/// says it in the attributes of the subject (section 4.6), and before it only a
+/// certificate had them ([`attributes::all`](super::attributes::all)).
+///
+/// CRMF is not taken: it may have the private key inside (RFC 4211, section 6.4),
+/// and nobody here would see it. For the same, nothing goes with a PKCS#10.
+fn said_by_request(request: &CertificateRequest) -> Result<Vec<Given>, Refusal> {
+    let value = &request.certificate_request_value;
+    let read = match request.certificate_request_type.known() {
+        Some(CertificateRequestType::Pkcs10) => {
+            let read = X509Req::from_der(value).ok();
+            read.filter(|read| read.to_der().is_ok_and(|der| der == *value))
+        }
+        Some(CertificateRequestType::Pem) => {
+            let text = std::str::from_utf8(value).unwrap_or_default().trim();
+            let alone = text.starts_with("-----BEGIN ")
+                && text.ends_with("-----")
+                && text.matches("-----BEGIN ").count() == 1;
+            X509Req::from_pem(value).ok().filter(|_| alone)
+        }
+        _ => {
+            return Err(not_yet(
+                "this server keeps certificate requests of PKCS#10 alone",
+            ));
+        }
+    };
+    let _ = openssl::error::ErrorStack::get();
+    let read = read.ok_or_else(|| {
+        let why = "the Certificate Request Value is not a request of PKCS#10, and nothing else";
+        refusal(ResultReason::InvalidField, why)
+    })?;
+    let failed = |_| catalogue_refusal("the server failed");
+    let mut said = vec![Given::KeyFormatType(KeyFormatType::Pkcs10.into())];
+    said.extend(parts_of(read.subject_name(), true));
+    if let Ok(key) = read.public_key() {
+        said.extend(said_by_key(&key));
+    }
+    // shortcut: the alternative names it asks for are not said: the crate `openssl`
+    // reads them of a certificate alone; when somebody searches for one.
+    said.push(Given::X509CertificateSubject(X509CertificateSubject {
+        subject_distinguished_name: read.subject_name().to_der().map_err(failed)?,
+        subject_alternative_names: Vec::new(),
+    }));
+    let _ = openssl::error::ErrorStack::get();
+    Ok(said)
 }
 
 /// The parts of a name the certificate attributes have (KMIP 2.1,
@@ -544,6 +629,19 @@ const PARTS: [Part; 12] = [
         Given::CertificateIssuerDnQualifier,
     ),
 ];
+
+/// The parts of the name of a subject, or of an issuer.
+fn parts_of(name: &X509NameRef, of_the_subject: bool) -> Vec<Given> {
+    let mut said = Vec::new();
+    for (nid, subject, issuer) in PARTS {
+        let make = if of_the_subject { subject } else { issuer };
+        let texts = name
+            .entries_by_nid(nid)
+            .filter_map(|entry| entry.data().to_string().ok());
+        said.extend(texts.map(make));
+    }
+    said
+}
 
 /// The algorithm a certificate is signed with (KMIP 2.1, section 4.22).
 fn signed_with(nid: Nid) -> Option<DigitalSignatureAlgorithm> {
@@ -642,17 +740,8 @@ fn said_by_certificate(der: &[u8]) -> Result<Vec<Given>, Refusal> {
     ];
     let signed = certificate.signature_algorithm().object().nid();
     said.extend(signed_with(signed).map(|signed| Given::DigitalSignatureAlgorithm(signed.into())));
-    let mut name = |name: &X509NameRef, of_the_subject: bool| {
-        for (nid, subject, issuer) in PARTS {
-            let make = if of_the_subject { subject } else { issuer };
-            let texts = name
-                .entries_by_nid(nid)
-                .filter_map(|entry| entry.data().to_string().ok());
-            said.extend(texts.map(make));
-        }
-    };
-    name(certificate.subject_name(), true);
-    name(certificate.issuer_name(), false);
+    said.extend(parts_of(certificate.subject_name(), true));
+    said.extend(parts_of(certificate.issuer_name(), false));
     if let Ok(key) = certificate.public_key() {
         said.extend(said_by_key(&key));
     }
@@ -902,6 +991,7 @@ impl Asked {
             ManagedObject::PrivateKey(_) => Some(KeyClass::Private),
             ManagedObject::SecretData(_) => Some(KeyClass::SecretData),
             ManagedObject::OpaqueObject(_) => Some(KeyClass::Opaque),
+            ManagedObject::PgpKey(_) if secret.is_some() => Some(KeyClass::Opaque),
             _ => None,
         };
         let bytes = match (secret, class) {
@@ -940,6 +1030,7 @@ impl Asked {
                 *block = filled(block, format, keys::private_material(&key, format)?);
             }
             ManagedObject::SecretData(datum) => datum.key_block.key_value = poured(format),
+            ManagedObject::PgpKey(key) => key.key_block.key_value = poured(format),
             ManagedObject::OpaqueObject(opaque) => opaque.opaque_data_value = bytes,
             _ => return Err(failed()),
         }

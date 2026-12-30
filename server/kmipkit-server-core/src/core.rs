@@ -66,13 +66,15 @@ pub use attributes::{DescribedAttribute, described_attributes};
 pub use users::SeenUser;
 
 /// The objects a client may have.
-pub const OBJECT_TYPES: [ObjectType; 6] = [
+pub const OBJECT_TYPES: [ObjectType; 8] = [
     ObjectType::Certificate,
     ObjectType::SymmetricKey,
     ObjectType::PublicKey,
     ObjectType::PrivateKey,
     ObjectType::SecretData,
     ObjectType::OpaqueObject,
+    ObjectType::PgpKey,
+    ObjectType::CertificateRequest,
 ];
 
 /// What the log says of who is of this tenant: nothing of the default one, as

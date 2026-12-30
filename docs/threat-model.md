@@ -195,6 +195,7 @@ A backup, a replica, a disk that was thrown away.
 
 | What is stopped | Where | Test |
 |---|---|---|
+| Reading a private key that a client gave as something public: the text of a PGP key that is not seen to have a public one alone goes to the backend, and a certificate request with anything beside it is refused | [`pgp.rs`](../server/kmipkit-server-core/src/core/material/pgp.rs), `material.rs` | `a_private_pgp_key_is_in_the_backend_alone`, `what_is_not_seen_to_be_one_is_not_kept` |
 | Reading a key or a secret of the software plugin without its master key: AES-256-GCM | `seal.rs`, [`material.rs`](../server/kmipkit-server-core/src/core/material.rs) | `the_secret_of_an_object_is_not_in_what_the_catalogue_keeps` |
 
 **What is not stopped:**

@@ -85,3 +85,4 @@ record supersedes the old one and both stay.
 | [0105](0105-the-overview-of-the-server.md) | The overview of the server | Accepted |
 | [0106](0106-a-list-that-is-filtered-and-looks-by-itself.md) | A list that is filtered, and that looks by itself | Accepted |
 | [0111](0111-certificates-that-the-server-signs.md) | Certificates that the server signs, and those it looks at | Accepted |
+| [0112](0112-certificate-requests-and-pgp-keys.md) | Certificate requests and PGP keys as objects | Accepted |

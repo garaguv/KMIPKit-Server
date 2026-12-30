@@ -179,6 +179,8 @@ struct Ready<'a> {
     id: ObjectId,
     /// The public key, if it is an object.
     public: Option<ObjectId>,
+    /// The certificate request, if it is one.
+    request: Option<ObjectId>,
 }
 
 fn link(kind: LinkType, id: &ObjectId) -> Given {
@@ -356,6 +358,54 @@ impl Core {
         ))
     }
 
+    /// The public key a link of an object names, if the client still has it and it is
+    /// this one.
+    fn linked_public_key(
+        &self,
+        call: &Call<'_>,
+        kept: &[Given],
+        key: &PKey<Public>,
+    ) -> Result<Option<ObjectId>, Refusal> {
+        let Some(public) = linked_id(kept, LinkType::PublicKeyLink) else {
+            return Ok(None);
+        };
+        match self.public_key_object(call, &public) {
+            Ok((public, own)) => Ok(own.public_eq(key).then_some(public.id)),
+            // It is no longer there, or the link is to something else.
+            Err(refused)
+                if matches!(
+                    refused.reason,
+                    ResultReason::ObjectNotFound | ResultReason::InvalidObjectType
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(refused) => Err(refused),
+        }
+    }
+
+    /// A certificate request that is an object: what it asks for, and its public key
+    /// if that is one too.
+    fn kept_request(
+        &self,
+        call: &Call<'_>,
+        id: &ObjectId,
+    ) -> Result<(Said, Option<ObjectId>), Refusal> {
+        let object = self.look(call, id)?.object;
+        let shell = object.public.as_deref().and_then(material::opened);
+        let Some(ManagedObject::CertificateRequest(request)) = shell else {
+            let why = "what is certified is a public key or a certificate request";
+            return Err(refusal(ResultReason::InvalidObjectType, why));
+        };
+        in_good_state(&object, call)?;
+        let kind = request.certificate_request_type;
+        let said = given_request(Some(kind), Some(&request.certificate_request_value))?;
+        let said = said.ok_or_else(|| wrong("there is nothing to certify"))?;
+        let kept = attributes::read_all(&object)?;
+        let public = self.linked_public_key(call, &kept, &said.key)?;
+        Ok((said, public))
+    }
+
     /// Whether the client has the private key of `key`, with no request that it
     /// signed: the one its object is linked to is in the backend, and is the
     /// client's. A link is the word of a client, so it is the backend that says
@@ -437,8 +487,25 @@ impl Core {
             (None, Some(_)) => None,
             (id, _) => Some(named(call, id.clone())?),
         };
-        let public = target.map(|id| self.public_key_object(call, &id));
-        let public = public.transpose()?;
+        let is_a_request = |id: &ObjectId| -> Result<bool, Refusal> {
+            let object = self.look(call, id)?.object;
+            Ok(object.object_type == ObjectType::CertificateRequest)
+        };
+        let mut request = None;
+        let (asked, public) = match target {
+            Some(id) if is_a_request(&id)? => {
+                if asked.is_some() {
+                    let why = "there are two certificate requests: an object and a value";
+                    return Err(wrong(why));
+                }
+                let (said, public) = self.kept_request(call, &id)?;
+                request = Some(id);
+                let public = public.map(|id| self.public_key_object(call, &id));
+                (Some(said), public.transpose()?)
+            }
+            Some(id) => (asked, Some(self.public_key_object(call, &id)?)),
+            None => (asked, None),
+        };
         let (said, public) = match (asked, public) {
             (Some(said), None) => (said, None),
             (Some(said), Some((public, key))) => {
@@ -479,6 +546,7 @@ impl Core {
             now,
             id: new_id()?,
             public,
+            request,
         })
     }
 
@@ -492,11 +560,8 @@ impl Core {
             Ok(ready) => ready,
             Err(refused) => return self.refuse(call, of_the_table(refused)),
         };
-        self.issue(call, &ready, |tx| match &ready.public {
-            Some(public) => certified(tx, call, public, &ready.id, None),
-            None => Ok(()),
-        })
-        .map_err(of_the_table)?;
+        self.issue(call, &ready, |_| Ok(()), None)
+            .map_err(of_the_table)?;
         // "The server SHALL copy the Unique Identifier of the generated
         // certificate returned by this operation into the ID Placeholder."
         *call.placeholder = Some(ready.id.0);
@@ -526,10 +591,6 @@ impl Core {
         if request.protection_storage_masks.is_some() {
             return Err(no_masks());
         }
-        if request.certificate_request_unique_identifier.is_some() {
-            let why = "this server keeps no Certificate Request yet: give its value";
-            return Err(refusal(ResultReason::FeatureNotSupported, why));
-        }
         let attributes = request.attributes.as_deref().unwrap_or_default();
         few(attributes.len(), &self.settings)?;
         let taken = Taken::from(attributes)?;
@@ -554,7 +615,20 @@ impl Core {
         })?;
         let before = x509::certificate(&before).map_err(denied)?;
         let value = request.certificate_request_value.as_ref();
-        let said = match given_request(request.certificate_request_type, value)? {
+        let given = given_request(request.certificate_request_type, value)?;
+        let kept_request = match request.certificate_request_unique_identifier.clone() {
+            None => None,
+            Some(_) if given.is_some() => {
+                let why = "there are two certificate requests: an object and a value";
+                return Err(wrong(why));
+            }
+            Some(id) => Some(named(call, Some(id))?),
+        };
+        let asked = match &kept_request {
+            Some(id) => Some(self.kept_request(call, id)?.0),
+            None => given,
+        };
+        let said = match asked {
             Some(said) if said.key.public_eq(&before.key) => said,
             Some(_) => {
                 let why = "a certificate is renewed for the same key, and the certificate request \
@@ -568,14 +642,7 @@ impl Core {
             None => before,
         };
         // The key, if it is an object that the client still has.
-        let public = linked_id(&kept, LinkType::PublicKeyLink);
-        let public = match public.map(|public| self.public_key_object(call, &public)) {
-            Some(Ok((public, key))) if key.public_eq(&said.key) => Some(public.id),
-            Some(Err(refused)) if refused.reason != ResultReason::ObjectNotFound => {
-                return Err(refused);
-            }
-            _ => None,
-        };
+        let public = self.linked_public_key(call, &kept, &said.key)?;
         let uses = allowed(authority, &said)?;
         let now = attributes::now();
         let asked = joined(&old, &taken.rest, now, request.offset)?;
@@ -592,6 +659,7 @@ impl Core {
             now,
             id: new_id()?,
             public,
+            request: kept_request,
         };
         Ok((old, ready))
     }
@@ -611,25 +679,25 @@ impl Core {
             Ok(ready) => ready,
             Err(refused) => return self.answer(call, &id, Err(of_the_table(refused))),
         };
-        self.issue(call, &ready, |tx| {
-            replace(tx, call, &[(&old, &ready.id)])?;
-            match &ready.public {
-                Some(public) => certified(tx, call, public, &ready.id, Some(&id)),
-                None => Ok(()),
-            }
-        })
+        self.issue(
+            call,
+            &ready,
+            |tx| replace(tx, call, &[(&old, &ready.id)]),
+            Some(&id),
+        )
         .map_err(of_the_table)?;
         *call.placeholder = Some(ready.id.0);
         Ok(payload)
     }
 
     /// Has the authority sign, and keeps the certificate, with what changes
-    /// `beside` it.
+    /// `beside` it. `replaced` is the certificate it takes the place of.
     fn issue(
         &self,
         call: &Call<'_>,
         ready: &Ready<'_>,
         beside: impl Fn(&mut dyn Transaction) -> Result<(), StoreError>,
+        replaced: Option<&ObjectId>,
     ) -> Result<(), Refusal> {
         let made = self.signed(call, ready);
         let (der, serial) = match made {
@@ -642,6 +710,11 @@ impl Core {
             made.extend(
                 (ready.public.as_ref()).map(|public| link(LinkType::PublicKeyLink, public)),
             );
+            // KMIP 3.0, section 4.35.2: it "SHALL have" it. 2.1 has no such link, and
+            // is not told of it.
+            made.extend(ready.request.as_ref().map(|request| {
+                Given::CertificateRequestLink(Identifier::Reference(request.0.clone()))
+            }));
             let body = Body {
                 object_type: ObjectType::Certificate,
                 key: None,
@@ -659,7 +732,16 @@ impl Core {
             "success: the authority {:?} signed the serial number {serial}",
             ready.authority.name
         );
-        self.keep(call, &object, said, beside)
+        self.keep(call, &object, said, |tx| {
+            beside(tx)?;
+            if let Some(public) = &ready.public {
+                certified(tx, call, public, &ready.id, replaced)?;
+            }
+            match &ready.request {
+                Some(request) => certified_request(tx, call, request),
+                None => Ok(()),
+            }
+        })
     }
 
     /// The certificate in DER and its serial number, once the authority signed it
@@ -805,4 +887,20 @@ fn certified(
     )?;
     let line = journal::Asked::of(call).line(public, Some(super::outcome(None)));
     tx.audit(call.tenant, &[line])
+}
+
+/// Counts one certificate more of a certificate request (KMIP 3.0, section 4.13.1).
+/// Nothing else of it changes.
+fn certified_request(
+    tx: &mut dyn Transaction,
+    call: &Call<'_>,
+    request: &ObjectId,
+) -> Result<(), StoreError> {
+    let stored = tx.object(call.tenant, request)?;
+    let good = visible(call, stored.as_ref()).and_then(|object| in_good_state(object, call));
+    good.map_err(|_| StoreError::NotFound)?;
+    tx.count(
+        call.tenant,
+        &[(request.clone(), Tag::CertifyCounter.name(), 1)],
+    )
 }

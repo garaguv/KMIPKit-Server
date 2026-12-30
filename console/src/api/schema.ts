@@ -1628,7 +1628,7 @@ export interface components {
             tenant: string;
         };
         /** @enum {string} */
-        ObjectType: "Certificate" | "SymmetricKey" | "PublicKey" | "PrivateKey" | "SecretData" | "OpaqueObject";
+        ObjectType: "Certificate" | "SymmetricKey" | "PublicKey" | "PrivateKey" | "SecretData" | "OpaqueObject" | "PGPKey" | "CertificateRequest";
         OneOfSetting: components["schemas"]["AnySetting"] & {
             /**
              * @description One of several settings and no more than one, each with its own key in the same block. It is not written itself.

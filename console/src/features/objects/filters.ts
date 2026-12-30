@@ -9,6 +9,7 @@ const types = [
   "Certificate",
   "CertificateRequest",
   "OpaqueObject",
+  "PGPKey",
   "PrivateKey",
   "PublicKey",
   "SecretData",

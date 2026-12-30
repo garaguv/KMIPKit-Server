@@ -1144,3 +1144,6 @@ released yet.
     those the operator wrote, and what is not written is refused. The key of an authority does nothing else.
   - ***Validate***, with the certificates of the new setting `validate.trusted_file`. No revocation list is read.
   - With none of the two settings the server offers what it did.
+- **Two types of object more, in the three versions: *Certificate Request* and *PGP Key*** (decision 0112). A request of PKCS#10 is registered, and
+  *Certify* and *Re-certify* take it by its identifier. A PGP key is kept as it came: in the catalogue if its text is seen to have nothing but a
+  public key, and in the backend if not.

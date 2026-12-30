@@ -321,6 +321,7 @@ export const es: Names & typeof en = {
     Certificate: "Certificado",
     CertificateRequest: "Petición de certificado",
     OpaqueObject: "Objeto opaco",
+    PGPKey: "Clave PGP",
     PrivateKey: "Clave privada",
     PublicKey: "Clave pública",
     SecretData: "Dato secreto",

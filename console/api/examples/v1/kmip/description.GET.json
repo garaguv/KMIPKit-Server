@@ -857,6 +857,32 @@
       "delete": true,
       "many": true,
       "set_by": "client",
+      "summary": "Certificate Request Link.",
+      "tag": "CertificateRequestLink",
+      "values": [
+        {
+          "of": null,
+          "type": "Reference"
+        },
+        {
+          "of": null,
+          "type": "NameReference"
+        },
+        {
+          "of": "UniqueIdentifier",
+          "type": "Enumeration"
+        },
+        {
+          "of": null,
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "change": "always",
+      "delete": true,
+      "many": true,
+      "set_by": "client",
       "summary": "Child Link.",
       "tag": "ChildLink",
       "values": [
@@ -1733,6 +1759,11 @@
       "X9_102AKW2",
       "AEAD"
     ],
+    "CertificateRequestType": [
+      "CRMF",
+      "PKCS_10",
+      "PEM"
+    ],
     "CertificateType": [
       "X_509",
       "PGP"
@@ -2445,9 +2476,19 @@
       "tag": "Certificate"
     },
     {
+      "object_type": "CertificateRequest",
+      "structure": "CertificateRequest",
+      "tag": "CertificateRequest"
+    },
+    {
       "object_type": "OpaqueObject",
       "structure": "OpaqueObject",
       "tag": "OpaqueObject"
+    },
+    {
+      "object_type": "PGPKey",
+      "structure": "PGPKey",
+      "tag": "PGPKey"
     },
     {
       "object_type": "PrivateKey",
@@ -7241,6 +7282,34 @@
         ]
       }
     ],
+    "CertificateRequest": [
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "Certificate Request Type.",
+        "tag": "CertificateRequestType",
+        "values": [
+          {
+            "of": "CertificateRequestType",
+            "type": "Enumeration"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "Certificate Request Value.",
+        "tag": "CertificateRequestValue",
+        "values": [
+          {
+            "of": null,
+            "type": "ByteString"
+          }
+        ]
+      }
+    ],
     "Constraint": [
       {
         "repeated": false,
@@ -8515,6 +8584,34 @@
           {
             "of": null,
             "type": "ByteString"
+          }
+        ]
+      }
+    ],
+    "PGPKey": [
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "PGP Key Version.",
+        "tag": "PGPKeyVersion",
+        "values": [
+          {
+            "of": null,
+            "type": "Integer"
+          }
+        ]
+      },
+      {
+        "repeated": false,
+        "required": true,
+        "secret": false,
+        "summary": "Key Block.",
+        "tag": "KeyBlock",
+        "values": [
+          {
+            "of": "KeyBlock",
+            "type": "Structure"
           }
         ]
       }

@@ -166,6 +166,8 @@ const RULES: &[Rule] = &[
     many(Tag::ApplicationSpecificInformation).free(),
     server(Tag::AlwaysSensitive),
     server(Tag::CertificateLength),
+    // KMIP 3.0 alone (section 4.35.2): the request a certificate was made from.
+    many(Tag::CertificateRequestLink).free(),
     server(Tag::CertificateType),
     // KMIP 3.0, section 4.13: they are in a table of their own
     // ([`add_counters`]), and here with what an Import said.
@@ -429,9 +431,13 @@ pub(super) fn copied(kept: &[Given]) -> Vec<Given> {
         _ if matches!(attribute, Given::Vendor(_)) => true,
         // Section 4.24: a new object is Fresh. 4.38: its Original Creation
         // Date is its own. 4.46: the generator "SHALL NOT be copied".
-        Some(Tag::Link | Tag::Fresh | Tag::OriginalCreationDate | Tag::RandomNumberGenerator) => {
-            false
-        }
+        Some(
+            Tag::Link
+            | Tag::CertificateRequestLink
+            | Tag::Fresh
+            | Tag::OriginalCreationDate
+            | Tag::RandomNumberGenerator,
+        ) => false,
         tag => tag.and_then(rule).is_some_and(|rule| rule.by != By::Server),
     };
     let whole = |attribute: &Given| match attribute {
@@ -907,6 +913,14 @@ pub(super) fn all(object: &Object, version: Version, now: i64) -> Result<Vec<Giv
         Given::State(state.map_or(object.state, Into::into)),
     ];
     all.extend(kept.iter().filter_map(|kept| spoken(kept, version)));
+    // KMIP 3.0 gives a certificate request its subject (section 4.6), and before it
+    // the same attributes are of certificates alone.
+    if version < Version::V3_0 && object.object_type == ObjectType::CertificateRequest {
+        let of_the_subject = |tag: Tag| {
+            tag == Tag::X509CertificateSubject || tag.name().starts_with("Certificate Subject ")
+        };
+        all.retain(|one| !one.tag().known().is_some_and(of_the_subject));
+    }
     // The default format of a certificate is *X.509* in KMIP 2.0 and 2.1
     // (section 4.26, table 81), and *Raw* in 3.0 (table 117).
     //

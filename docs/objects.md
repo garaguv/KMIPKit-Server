@@ -23,7 +23,7 @@ attributes; where they differ, this page says so.
 | *Create Key Pair* | A new private key in the backend, and its public key: two objects, linked. See [`signatures.md`](signatures.md) | 2.0, 2.1, 3.0 |
 | *Re-key* | A new symmetric key that takes the place of another: see "A key that replaces another" | 2.0, 2.1, 3.0 |
 | *Re-key Key Pair* | The same, of a pair | 2.0, 2.1, 3.0 |
-| *Register* | An object made elsewhere: a symmetric key, a private key, a public key, a secret datum, an opaque object, a certificate | 2.0, 2.1, 3.0 |
+| *Register* | An object made elsewhere: a symmetric key, a private key, a public key, a secret datum, an opaque object, a certificate, a certificate request, a PGP key | 2.0, 2.1, 3.0 |
 | *Import* | An object of another server, with its identifier and its attributes: see "From one server to another" | 2.0, 2.1, 3.0 |
 | *Export* | The object, as *Get*, with all its attributes: see the same | 2.0, 2.1, 3.0 |
 | *Get* | The object, with its secret if it has one and it may leave, in the format it came in or in another the request asks for | 2.0, 2.1, 3.0 |
@@ -78,9 +78,9 @@ An object is kept in two parts
   format of its class: the bytes of a symmetric key, of a secret datum,
   of an opaque object; the PKCS#8 of a private key.
 - **The rest is in the catalogue**: the object as KMIP 2.1 writes it,
-  without its secret. A certificate and a public key have nothing secret,
-  and are whole in the catalogue: no call to the backend is made for
-  them.
+  without its secret. A certificate, a request for one and a public key have
+  nothing secret, and are whole in the catalogue: no call to the backend is
+  made for them.
 
 | *Register* of | Formats taken | Where it is kept |
 |---|---|---|
@@ -90,19 +90,27 @@ An object is kept in two parts
 | A private key | Of RSA: *PKCS#1*, *PKCS#8*, *Transparent RSA Private Key*. Of DSA: *Transparent DSA Private Key*, *PKCS#8*. Of EC, on P-256, P-384 and P-521: *Transparent EC Private Key*, *PKCS#8* | The key in the backend, as its PKCS#8 |
 | A public key | *PKCS#1*, *X.509*, and the four *Transparent* public formats (RSA, DSA, DH, EC) | The catalogue |
 | A certificate | X.509 | The catalogue |
+| A certificate request | PKCS#10, in DER or in PEM, and nothing with it. Not CRMF | The catalogue |
+| A PGP key | *Raw*: its text in ASCII armor | The catalogue, if the text is seen to have a public key and nothing else. If not, its text in the backend, as that of an opaque object |
 | Any other object | — | Not yet: *Feature Not Supported* |
 
 - **What cannot be seen to be public is not kept as a public key.** A
   key in *PKCS#1* or *X.509* is opened, and one that is not a public key
   is refused: *PKCS#1* is also the format of a private key. A public key
   in *Raw* says nothing of itself, and is refused.
+- **A PGP key is kept as it came, and no operation uses it**
+  ([decision 0112](decisions/0112-certificate-requests-and-pgp-keys.md)). The server
+  says nothing of what is in its text: its algorithm and its length are those the
+  *Key Block* says, if it says them.
+- **A certificate request says who it is of in KMIP 3.0 alone**, in its *Certificate
+  Attributes*: before it they are of a certificate.
 - A key that comes wrapped, and one with attributes inside its *Key
   Value*, are answered *Feature Not Supported*.
 - A key is registered with its *Cryptographic Algorithm*, its
   *Cryptographic Length* and its *Cryptographic Usage Mask* (section
   6.1.43, table 293). The first two may be in the *Key Block* alone, and
   the request says them even where the server reads them in the key. A
-  secret datum, an opaque object and a certificate need none: the test
+  secret datum, an opaque object, a certificate, a request for one and a PGP key need none: the test
   cases of the Baseline Server register them so.
 - **What a request says twice it says alike.** An attribute the object
   itself gives (the algorithm of a *Key Block*, the *Certificate Type*)

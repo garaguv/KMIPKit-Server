@@ -99,7 +99,11 @@ fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
     match attribute.tag().known() {
         // A key is in a format; that of a certificate has two names: Raw in
         // KMIP 3.0 and X.509 before it.
-        Some(Tag::KeyFormatType) => object == ObjectType::Certificate,
+        // The one of a request for one is PKCS#10.
+        Some(Tag::KeyFormatType) => matches!(
+            object,
+            ObjectType::Certificate | ObjectType::CertificateRequest
+        ),
         Some(
             Tag::AlwaysSensitive
             | Tag::CertifyCounter
@@ -136,6 +140,16 @@ fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
 
 /// Whether what an *Import* says of a certificate is what it is.
 fn of_the_certificate(attribute: &Given, object: &ManagedObject) -> bool {
+    if let (Given::X509CertificateSubject(said), ManagedObject::CertificateRequest(_)) =
+        (attribute, object)
+    {
+        let brought = material::brought(object).map(|brought| brought.said);
+        let own = brought
+            .ok()
+            .and_then(|own| first!(own, X509CertificateSubject));
+        return own
+            .is_some_and(|own| own.subject_distinguished_name == said.subject_distinguished_name);
+    }
     let ManagedObject::Certificate(certificate) = object else {
         return false;
     };
@@ -311,7 +325,11 @@ impl Core {
                 | Given::SignatureVerifyCounter(uses) => *uses >= 0,
                 Given::NeverExtractable(never) => !never || !wanted.extractable,
                 Given::KeyFormatType(said) => {
-                    matches!(said.known(), Some(KeyFormatType::Raw | KeyFormatType::X509))
+                    let has: &[KeyFormatType] = match object_type {
+                        ObjectType::CertificateRequest => &[KeyFormatType::Pkcs10],
+                        _ => &[KeyFormatType::Raw, KeyFormatType::X509],
+                    };
+                    said.known().is_some_and(|said| has.contains(&said))
                 }
                 // One of the server's own that says another thing. A hash or a
                 // format it does not have is the word of the client.

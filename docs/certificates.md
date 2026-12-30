@@ -1,6 +1,6 @@
 # Certificates
 
-What the server does with certificates of X.509: it keeps them, as any other
+What the server does with certificates of X.509: it keeps them, and the requests for them, as any other
 object ([`objects.md`](objects.md)); it **signs** them, with *Certify* and
 *Re-certify*; and it says whether a chain is good, with *Validate*. The reasons are
 in [decision 0111](decisions/0111-certificates-that-the-server-signs.md).
@@ -45,7 +45,7 @@ alone. It has been out of the backend, and may have been copied.
 | In the request | What it is |
 |---|---|
 | *Certificate Request Type* and *Certificate Request* (*Certificate Request Value* in KMIP 3.0) | `PKCS#10`, in DER, or `PEM` |
-| *Unique Identifier* | Not needed. If the public key is an object of the server, name it, and the two are linked |
+| *Unique Identifier* | Not needed. If the public key is an object of the server, name it, and the two are linked. **Or a *Certificate Request* that is an object**, and then no value |
 | *Attributes* | A *Name* for the certificate, an *Activation Date*, a *Deactivation Date* and any other of an object |
 
 **With no request**, of a pair that the server made: the *Unique Identifier* of its **public** key, and in the
@@ -82,7 +82,7 @@ activated before.
 ## *Re-certify*
 
 A certificate more for the same key, from the authority that signed the one it replaces. With nothing but its *Unique Identifier*, it has the
-same names and the same uses. With a certificate request of the same key, those of the request. **The rules are those of today**: a name that is no longer
+same names and the same uses. With a certificate request of the same key, by its value or by its *Certificate Request Unique Identifier*, those of the request. **The rules are those of today**: a name that is no longer
 allowed is not renewed.
 
 - It takes the names and the attributes of the old one, and each has a link to the other. The link of the public key goes to the new one. It is
