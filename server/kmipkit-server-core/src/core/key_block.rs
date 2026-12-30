@@ -12,9 +12,11 @@
 use std::cell::RefCell;
 
 use kmipkit::protocol::Enumerated;
-use kmipkit::protocol::attributes::{Attribute as Given, VendorAttribute};
+use kmipkit::protocol::attributes::{Attribute as Given, CryptographicParameters, VendorAttribute};
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{CryptographicUsageMask as Mask, KeyRoleType as Role, Mask as _, ResultReason};
+use kmipkit::spec::{
+    BlockCipherMode, CryptographicUsageMask as Mask, KeyRoleType as Role, Mask as _, ResultReason,
+};
 use kmipkit::ttlv::Value;
 use kmipkit_plugin::{
     CheckMethod, CheckValue, Created, ImportKey, KeyBlock, KeyBlockHeader, KeyFacts,
@@ -540,6 +542,9 @@ pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
         // To share a secret has two bits (decision 0080, point 13).
         Use::Encapsulate => (shares(Mask::WRAP_KEY), Mask::default()),
         Use::Decapsulate => (shares(Mask::UNWRAP_KEY), Mask::default()),
+        // Of a signature, and of an authority. The devices write either in a key that signs
+        // certificates.
+        Use::Certify => (matches!(usage, "S0" | "S1"), Mask::CERTIFICATE_SIGN),
     };
     if of_the_usage && bits.contains(bit) {
         return Ok(());
@@ -551,6 +556,31 @@ pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
         ResultReason::IncompatibleCryptographicUsageMask,
         why,
     ))
+}
+
+/// Whether a key makes this MAC by what its key block says: each usage of a MAC is of one
+/// algorithm, whatever the request asks for. `mac` is settled (the module `signing`).
+pub(super) fn makes(kept: &[Given], mac: &CryptographicParameters) -> Result<(), Refusal> {
+    let Some(header) = of(kept) else {
+        return Ok(());
+    };
+    let of_the_usage = match header.usage.as_str() {
+        // ISO 16609, and algorithm 1 of ISO 9797-1.
+        "M0" | "M1" => mac.block_cipher_mode == Some(BlockCipherMode::CbcMac.into()),
+        "M6" => mac.block_cipher_mode == Some(BlockCipherMode::Cmac.into()),
+        "M7" => mac.block_cipher_mode.is_none(),
+        _ => false,
+    };
+    match of_the_usage {
+        true => Ok(()),
+        false => {
+            let why = format!(
+                "a key with the Key Usage {} makes another MAC",
+                header.usage
+            );
+            Err(refusal(ResultReason::BadCryptographicParameters, why))
+        }
+    }
 }
 
 /// Whether a key may leave, or come, in a form that does not say what it is for: only
@@ -591,7 +621,6 @@ pub(super) fn is_the_mark(vendor: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use kmipkit::protocol::attributes::CryptographicParameters;
     use kmipkit_plugin::OptionalBlock;
 
     use super::*;
@@ -771,6 +800,45 @@ mod tests {
             assert_eq!(uses(usage, 'N'), [false; 6], "{usage}");
         }
         assert!(allows(&[everything], Use::Encrypt).is_ok());
+    }
+
+    /// Each usage of a MAC is of one algorithm, and the mask has a word for all of them.
+    #[test]
+    fn a_key_makes_the_mac_that_its_key_block_says() {
+        let by = |mode| CryptographicParameters::new().block_cipher_mode(mode);
+        let hmac = CryptographicParameters::default();
+        for (usage, expected) in [
+            ("M0", [false, true, false]),
+            ("M1", [false, true, false]),
+            ("M3", [false; 3]),
+            ("M6", [true, false, false]),
+            ("M7", [false, false, true]),
+        ] {
+            let kept = said(&KeyBlockHeader::new(usage, 'C'));
+            let made = [
+                &by(BlockCipherMode::Cmac),
+                &by(BlockCipherMode::CbcMac),
+                &hmac,
+            ];
+            let made = made.map(|how| makes(&kept, how).is_ok());
+            assert_eq!(made, expected, "{usage}");
+        }
+        assert!(makes(&[], &hmac).is_ok());
+    }
+
+    /// The two of a signature, and the bit of certificates.
+    #[test]
+    fn a_key_signs_certificates_by_the_usage_of_its_key_block() {
+        for (usage, mode, good) in [
+            ("S0", 'S', true),
+            ("S1", 'S', true),
+            ("S1", 'V', false),
+            ("S2", 'S', false),
+            ("D1", 'N', false),
+        ] {
+            let kept = said(&KeyBlockHeader::new(usage, mode));
+            assert_eq!(allows(&kept, Use::Certify).is_ok(), good, "{usage}{mode}");
+        }
     }
 
     #[test]

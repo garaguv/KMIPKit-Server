@@ -1149,3 +1149,17 @@ released yet.
   - **Contract 0.5**: two calls more, `wrap_key` and `unwrap_key`. A plugin of 0.4 or before, in a process of its own, works as it did. The
     checker has a check more, the 21.
   - The software plugin keeps 3DES keys of 112 bits, to wrap them. It encrypts nothing with them.
+- **The server signs certificates, and says whether a chain is good**, in the three versions of KMIP and only if the configuration
+  file says so (decision 0111, [`docs/certificates.md`](docs/certificates.md)):
+  - ***Certify* and *Re-certify***, with an authority of the new setting `authorities`, whose key is in the backend: from a certificate
+    request of PKCS#10, or for the public key of a pair of the server with none. The names, the uses, the days and the clients are
+    those the operator wrote, and what is not written is refused. The key of an authority does nothing else, and is not given wrapped
+    either.
+  - ***Validate***, with the certificates of the new setting `validate.trusted_file`. No revocation list is read.
+  - With none of the two settings the server offers what it did.
+- **Two types of object more, in the three versions: *Certificate Request* and *PGP Key*** (decision 0112). A request of PKCS#10 is registered, and
+  *Certify* and *Re-certify* take it by its identifier. A PGP key is kept as it came: in the catalogue if its text is seen to have nothing but a
+  public key, and in the backend if not.
+- ***MAC* and *MAC Verify* make a CMAC**, with a key of AES or of 3DES, asked for by the *Block Cipher Mode* `CMAC`, whole or cut to
+  a *Tag Length* of 8 bytes or more (decision 0113). The software plugin makes it, with the known answers of NIST SP 800-38B. **CBC-MAC is there too,
+  and off**: the new setting `macs.cbc_mac`. A key whose key block says which MAC it is for makes that one alone.

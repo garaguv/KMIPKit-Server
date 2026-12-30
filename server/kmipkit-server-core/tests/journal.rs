@@ -1630,7 +1630,7 @@ fn query_offers_what_the_backend_declares() {
         let said = kmipkit::protocol::operations::QueryResponse::decode(&fields, version).unwrap();
         let able = &said.capability_information[0];
         assert_eq!(able.streaming_capability, Some(true));
-        assert_eq!(said.object_types.len(), 6);
+        assert_eq!(said.object_types.len(), 8);
     }
     let cannot_create = Lab::declaring(|capabilities| {
         capabilities

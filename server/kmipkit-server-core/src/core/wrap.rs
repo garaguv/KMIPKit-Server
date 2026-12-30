@@ -40,7 +40,7 @@ use kmipkit_plugin::{
 
 use super::crypt::{Part, Piece, Use, key_of};
 use super::journal::{self, Making};
-use super::operations::{Body, Registered, first, named, not_destroyed, refusal, ways};
+use super::operations::{Body, Registered, first, named, not_destroyed, refusal, told_use, ways};
 use super::signing::{RSA_PROTECTS, unsupported};
 use super::{Core, attributes, backend_refusal, catalogue_refusal, key_block, material, oaep};
 use super::{outcome, rekey::linked};
@@ -430,6 +430,12 @@ impl Core {
             Option<Enumerated<KeyCompressionType>>,
         ),
     ) -> Result<ManagedObject, Refusal> {
+        // As the backend keeps it, whoever reaches the backend would sign with it.
+        if self.is_an_authority(call.tenant, &object.id) {
+            return Err(denied(
+                "the key of an authority certifies, and does nothing else: it is not given",
+            ));
+        }
         let is_symmetric = match object.object_type.known() {
             Some(ObjectType::SymmetricKey) => true,
             Some(ObjectType::PrivateKey) if asked.form == WrapForm::AsKept => false,
@@ -706,7 +712,7 @@ impl Core {
         let mut request = UnwrapKey::new(
             of_the_backend.clone(),
             incoming.class,
-            incoming.usage,
+            told_use(incoming.usage),
             wanted.extractable,
             with,
             &incoming.bytes[..],

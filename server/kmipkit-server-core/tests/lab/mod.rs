@@ -37,6 +37,7 @@ pub use kmipkit_plugin::{
 pub use kmipkit_plugin_fake::FakePlugin;
 
 pub mod asks;
+pub mod authority;
 mod keeper;
 pub mod makings;
 pub mod other;

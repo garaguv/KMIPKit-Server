@@ -154,7 +154,14 @@ same key.
 - **Which key.** The table of "Which key" holds, with a *Symmetric Key*,
   and with *MAC Generate* and *MAC Verify* in the mask. *MAC* protects, as
   *Sign*; *MAC Verify* processes, as *Signature Verify*.
-- **Which MAC.** The one the *Cryptographic Algorithm* of the parameters
+- **A CMAC** (NIST SP 800-38B) is asked for with *Block Cipher Mode* `CMAC` and a key of AES or of
+  3DES, whose *Cryptographic Algorithm* is the cipher and may be left out. `CBC-MAC`
+  is there if [`macs.cbc_mac`](configuration.md#macs-what-makes-a-mac) turns it on, with *Padding
+  Method* `None` or `Zeros`. A *Tag Length* of 8 bytes or more gives the first ones, and
+  *MAC Verify* compares that many
+  ([decision 0113](decisions/0113-macs-of-a-block-cipher.md)). Of the plugins, the
+  software one makes them.
+- **Which HMAC.** The one the *Cryptographic Algorithm* of the parameters
   names, those of the request or else of the key. If they name none, the one
   the key is of.
 - **Data in several requests** goes as for a signature, and the *MAC Data*
@@ -162,9 +169,10 @@ same key.
 
 | What is wrong | The answer, in every version |
 |---|---|
-| No MAC is named, or the server or the backend does not make it: HMAC with SHA-1 or MD5, a CMAC | *Bad Cryptographic Parameters* |
+| No MAC is named, or the server or the backend does not make it: HMAC with SHA-1 or MD5; a CMAC, with a backend that has none | *Bad Cryptographic Parameters* |
 | The key is of another MAC than the parameters name, also one the server does not make | *Bad Cryptographic Parameters* |
-| The parameters say another *Hashing Algorithm* than that of the MAC, or a *Block Cipher Mode*, a *Tag Length* or a *Context String* | *Bad Cryptographic Parameters* |
+| Of an HMAC, the parameters say another *Hashing Algorithm* than its own, or a *Tag Length* or a *Context String*. Of a CMAC, a *Hashing Algorithm*, a *Padding Method*, another cipher than the key's, or a *Tag Length* of less than 8 bytes or of more than a block | *Bad Cryptographic Parameters* |
+| A CBC-MAC that is not turned on, or with the *Key Role Type* of another MAC of ISO 9797-1 (`MAC97972` to `MAC97975`) | *Bad Cryptographic Parameters* |
 | ***MAC*, with a key of less than 112 bits** | *Bad Cryptographic Parameters* |
 | No *Data*; no *MAC Data* to verify | *Invalid Message* |
 
@@ -186,6 +194,7 @@ and a *Re-key Key Pair* for those and for the two it replaces.
 
 - No Ed25519, no DSA, no curve of others (secp256k1), and none of the
   algorithms after quantum computers that KMIP 3.0 names.
-- No CMAC. *Hash* is in [`hash.md`](hash.md), and RSA that encrypts in
+- No MAC of ISO 9797-1 but the first, and no CMAC with the PKCS#11 plugin nor with the KMIP
+  bridge. *Hash* is in [`hash.md`](hash.md), and RSA that encrypts in
   [`crypt.md`](crypt.md#with-a-key-of-rsa).
 - *Signature Verify* does not answer the data recovered from a signature.

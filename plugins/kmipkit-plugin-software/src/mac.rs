@@ -1,21 +1,22 @@
-//! The MACs of the plugin: HMAC with SHA-2 (FIPS 198-1). OpenSSL computes
-//! it. Which ones there are, and why no other, is in
-//! `docs/plugin-software.md` and decision 0034.
+//! The MACs of the plugin: HMAC with SHA-2 (FIPS 198-1), and CMAC and CBC-MAC
+//! with a key of a block cipher. OpenSSL computes them. Which ones there are, and why no other, is in
+//! `docs/plugin-software.md` and decisions 0034 and 0113.
 
 use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
-use kmipkit_plugin::kmipkit::spec::CryptographicAlgorithm;
+use kmipkit_plugin::kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, PaddingMethod};
 use kmipkit_plugin::{BackendError, ErrorKind, KeyClass, KeySpec};
-use kmipkit_plugin_common::signature::applied_to_a_mac;
+use kmipkit_plugin_common::signature::{applied, applied_to_a_mac};
 use openssl::error::ErrorStack;
 use openssl::md::{Md, MdRef};
 use openssl::md_ctx::MdCtx;
 use openssl::pkey::PKey;
+use openssl::symm::{Crypter, Mode};
 use zeroize::Zeroizing;
 
-use crate::error;
+use crate::{cipher, error};
 
-/// The MACs, by the name KMIP gives each.
+/// The MACs that a key can be of, by the name KMIP gives each.
 pub(crate) const MACS: [CryptographicAlgorithm; 4] = [
     CryptographicAlgorithm::HmacSha224,
     CryptographicAlgorithm::HmacSha256,
@@ -52,7 +53,114 @@ fn failed(_: ErrorStack) -> BackendError {
 
 /// A MAC that is being made. OpenSSL has the key in it, and erases it when
 /// it is dropped.
-pub(crate) struct Mac(MdCtx);
+pub(crate) struct Mac {
+    how: How,
+    /// How many of its bytes are given, if not all.
+    tag: Option<usize>,
+}
+
+enum How {
+    /// HMAC and CMAC.
+    Signs(MdCtx),
+    CbcMac(CbcMac),
+}
+
+/// ISO/IEC 9797-1, algorithm 1: the last block of the data encrypted in CBC,
+/// with an IV of zeros.
+struct CbcMac {
+    crypter: Crypter,
+    block: usize,
+    /// Whether the last block is filled with zeros (padding method 1).
+    zeros: bool,
+    /// How much of the last block has come.
+    odd: usize,
+    last: Zeroizing<Vec<u8>>,
+}
+
+impl CbcMac {
+    fn update(&mut self, data: &[u8]) -> Result<(), ErrorStack> {
+        let mut out = Zeroizing::new(vec![0; data.len() + self.block]);
+        let made = self.crypter.update(data, &mut out)?;
+        self.odd = (self.odd + data.len()) % self.block;
+        if let Some(last) = made.checked_sub(self.block) {
+            self.last = Zeroizing::new(out[last..made].to_vec());
+        }
+        Ok(())
+    }
+
+    fn end(mut self) -> Result<Zeroizing<Vec<u8>>, BackendError> {
+        if self.odd != 0 || self.last.is_empty() {
+            if !self.zeros {
+                let why = "the data is not whole blocks, and the parameters say no padding";
+                return Err(error(ErrorKind::BadParameters, why));
+            }
+            self.update(&vec![0; self.block - self.odd])
+                .map_err(failed)?;
+        }
+        Ok(self.last)
+    }
+}
+
+/// The two MACs of a block cipher: CMAC (NIST SP 800-38B) and CBC-MAC. KMIP
+/// has a *Block Cipher Mode* for each, and the *Cryptographic Algorithm* is the
+/// cipher (decision 0113).
+fn of_a_cipher(
+    parameters: &CryptographicParameters,
+    mode: Enumerated<BlockCipherMode>,
+    spec: &KeySpec,
+    key: &[u8],
+) -> Result<Mac, BackendError> {
+    let refused = |why: &str| error(ErrorKind::UnsupportedParameters, why);
+    applied(parameters)?;
+    if parameters.cryptographic_algorithm != spec.algorithm {
+        let why = "the parameters name another cipher than the key's";
+        return Err(error(ErrorKind::BadParameters, why));
+    }
+    let known = cipher::key_bytes(spec)
+        .and(spec.algorithm)
+        .and_then(Enumerated::known);
+    let cbc = known.and_then(|known| cipher::cbc(known, spec.length_bits));
+    let cbc = cbc.ok_or_else(|| refused("the plugin makes these MACs with AES and 3DES"))?;
+    let block = cbc.block_size();
+    let tag = parameters.tag_length.map(usize::try_from).transpose();
+    let tag = tag
+        .ok()
+        .filter(|tag| tag.is_none_or(|tag| (1..=block).contains(&tag)));
+    let tag = tag.ok_or_else(|| {
+        let why = "the Tag Length is not one of this cipher";
+        error(ErrorKind::BadParameters, why)
+    })?;
+    let padding = parameters.padding_method;
+    let none = padding.is_none_or(|padding| padding == PaddingMethod::None);
+    let zeros = padding.is_some_and(|padding| padding == PaddingMethod::Zeros);
+    let how = match mode.known() {
+        Some(BlockCipherMode::Cmac) if none => {
+            let key = PKey::cmac(&cbc, key).map_err(failed)?;
+            let mut mac = MdCtx::new().map_err(failed)?;
+            mac.digest_sign_init(None, &key).map_err(failed)?;
+            How::Signs(mac)
+        }
+        Some(BlockCipherMode::CbcMac) if none || zeros => {
+            let iv = vec![0; block];
+            let crypter = Crypter::new(cbc, Mode::Encrypt, key, Some(&iv));
+            let mut crypter = crypter.map_err(failed)?;
+            crypter.pad(false);
+            How::CbcMac(CbcMac {
+                crypter,
+                block,
+                zeros,
+                odd: 0,
+                last: Zeroizing::default(),
+            })
+        }
+        _ => {
+            return Err(refused(
+                "the plugin has CMAC, and CBC-MAC with no padding or zeros",
+            ));
+        }
+    };
+    Ok(Mac { how, tag })
+}
 
 impl Mac {
     /// Which MAC the parameters name, with a key of this kind.
@@ -61,6 +169,9 @@ impl Mac {
         spec: &KeySpec,
         key: &[u8],
     ) -> Result<Mac, BackendError> {
+        if let Some(mode) = parameters.block_cipher_mode {
+            return of_a_cipher(parameters, mode, spec, key);
+        }
         applied_to_a_mac(parameters)?;
         let named = parameters.cryptographic_algorithm;
         let digest = named
@@ -79,19 +190,33 @@ impl Mac {
         let key = PKey::hmac(key).map_err(failed)?;
         let mut mac = MdCtx::new().map_err(failed)?;
         mac.digest_sign_init(Some(digest), &key).map_err(failed)?;
-        Ok(Mac(mac))
+        Ok(Mac {
+            how: How::Signs(mac),
+            tag: None,
+        })
     }
 
     pub(crate) fn update(&mut self, data: &[u8]) -> Result<(), BackendError> {
-        self.0.digest_sign_update(data).map_err(failed)
+        match &mut self.how {
+            How::Signs(mac) => mac.digest_sign_update(data),
+            How::CbcMac(mac) => mac.update(data),
+        }
+        .map_err(failed)
     }
 
-    /// The whole of it. The one of another is in this buffer when a wrong
-    /// one is verified, so it is erased.
-    pub(crate) fn end(mut self) -> Result<Zeroizing<Vec<u8>>, BackendError> {
-        let mut mac = Zeroizing::new(Vec::new());
-        self.0.digest_sign_final_to_vec(&mut mac).map_err(failed)?;
-        Ok(mac)
+    /// All of it that is given. The one of another is in this buffer when a
+    /// wrong one is verified, so it is erased.
+    pub(crate) fn end(self) -> Result<Zeroizing<Vec<u8>>, BackendError> {
+        let mut made = match self.how {
+            How::Signs(mut mac) => {
+                let mut made = Zeroizing::new(Vec::new());
+                mac.digest_sign_final_to_vec(&mut made).map_err(failed)?;
+                made
+            }
+            How::CbcMac(mac) => mac.end()?,
+        };
+        made.truncate(self.tag.unwrap_or(usize::MAX));
+        Ok(made)
     }
 }
 

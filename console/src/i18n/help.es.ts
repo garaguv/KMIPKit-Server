@@ -2562,6 +2562,24 @@ export const es: Help = {
         "No está en ninguna norma del NIST. Es para un cliente que tiene que comparar hashes de ficheros antiguos, y para nada más.",
       ],
     },
+    macs: {
+      title: ["What makes a MAC", "Con qué se calcula un MAC"],
+      summary: [
+        "What MAC and MAC Verify make, besides HMAC and CMAC.",
+        "Lo que calculan MAC y MAC Verify, además de HMAC y CMAC.",
+      ],
+    },
+    "macs.cbc_mac": {
+      summary: ["Whether they make a CBC-MAC.", "Si calculan un CBC-MAC."],
+      description: [
+        "ISO 9797-1, algorithm 1, and ISO 16609, with a key of AES or of 3DES. For a client that speaks with one that knows no other.",
+        "Es el algoritmo 1 de ISO 9797-1, y el de ISO 16609, con una clave AES o 3DES. Es para un cliente que habla con otro que no conoce más.",
+      ],
+      warning: [
+        "With `true`, whoever may ask for the CBC-MAC of texts of several lengths can make that of another text. Only where every text has the same length, or begins with it.",
+        "Con `true`, quien puede pedir el CBC-MAC de textos de varias longitudes puede calcular el de otro texto. Solo donde todos los textos tienen la misma longitud, o empiezan con ella.",
+      ],
+    },
     random: {
       title: ["What RNG Retrieve gives", "Lo que da RNG Retrieve"],
       summary: ["What RNG Retrieve gives.", "Lo que da RNG Retrieve."],
@@ -2574,6 +2592,248 @@ export const es: Help = {
       description: [
         "More is Server Limit Exceeded.",
         "Si son más, se responde Server Limit Exceeded.",
+      ],
+    },
+    authorities: {
+      title: ["Who signs certificates", "Quién firma certificados"],
+      summary: [
+        "Who signs certificates, for whom and which.",
+        "Quién firma certificados, para quién y cuáles.",
+      ],
+      description: [
+        "What is not written of one is not allowed.",
+        "Lo que no se escribe de una autoridad no está permitido.",
+      ],
+      warning: [
+        "A client that may certify gets a certificate with any name that is written here, and everybody who trusts the authority believes it.",
+        "Un cliente que puede certificar consigue un certificado con cualquier nombre que esté escrito aquí, y todo el que confía en la autoridad se lo cree.",
+      ],
+      without: ["Certify and Re-certify are not offered.", "No se ofrecen Certify ni Re-certify."],
+    },
+    "authorities[]": {
+      summary: [
+        "An authority: a key that signs certificates, for whom and which.",
+        "Una autoridad: una clave que firma certificados, para quién y cuáles.",
+      ],
+    },
+    "authorities[].name": {
+      summary: ["Its name, of your choice.", "Su nombre, el que se quiera."],
+      description: [
+        "It is what the log and the audit trail say.",
+        "Es lo que dicen el registro y la auditoría.",
+      ],
+    },
+    "authorities[].certificate_file": {
+      summary: [
+        "The certificate of the authority, in PEM, and nothing else.",
+        "El certificado de la autoridad, en PEM, y nada más.",
+      ],
+      description: [
+        "It must be of an authority. No certificate lasts longer than it.",
+        "Tiene que ser el de una autoridad. Ningún certificado dura más que él.",
+      ],
+    },
+    "authorities[].key": {
+      summary: [
+        "The Unique Identifier of its private key, a key of this server.",
+        "El identificador (Unique Identifier) de su clave privada, que es una clave de este servidor.",
+      ],
+      description: [
+        "Active, with Certificate Sign in its Cryptographic Usage Mask, not Extractable and with no Usage Limits. From then on it does nothing but certify.",
+        "Activa, con Certificate Sign en su Cryptographic Usage Mask, no extraíble (Extractable) y sin Usage Limits. A partir de ese momento solo sirve para certificar.",
+      ],
+    },
+    "authorities[].clients": {
+      summary: [
+        "The clients that may certify with it.",
+        "Los clientes que pueden certificar con ella.",
+      ],
+      description: [
+        "Each needs `Certify` or `ReCertify` in its `operations` too. The key is of the tenant of these clients, which is one.",
+        "Cada uno necesita además `Certify` o `ReCertify` en sus `operations`. La clave es de la organización de estos clientes, que es una sola.",
+      ],
+    },
+    "authorities[].clients[]": {
+      summary: ["The name of a client of this file.", "El nombre de un cliente de este fichero."],
+    },
+    "authorities[].max_days": {
+      summary: ["The most days a certificate lasts.", "El máximo de días que dura un certificado."],
+      description: [
+        "One lasts that long when the client does not say. Nobody publishes which were revoked, so the shorter the better.",
+        "Es lo que dura cuando el cliente no lo dice. Nadie publica cuáles se han revocado, así que cuanto menos, mejor.",
+      ],
+    },
+    "authorities[].subject": {
+      summary: [
+        "What the subject of a certificate may have.",
+        "Lo que puede tener el sujeto de un certificado.",
+      ],
+      description: [
+        "A request with another part, or another value, is refused.",
+        "Se rechaza una petición que tenga otra parte u otro valor.",
+      ],
+    },
+    "authorities[].subject.C": {
+      summary: ["The countries, in two capital letters.", "Los países, en dos letras mayúsculas."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.C[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.ST": {
+      summary: ["The states or provinces.", "Las provincias o los estados."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.ST[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.L": {
+      summary: ["The places.", "Las localidades."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.L[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.O": {
+      summary: ["The organizations.", "Las organizaciones."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.O[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.OU": {
+      summary: ["The units of an organization.", "Las unidades de una organización."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.OU[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].subject.CN": {
+      summary: ["The common names.", "Los nombres comunes."],
+      without: ["No certificate has it.", "Ningún certificado la tiene."],
+    },
+    "authorities[].subject.CN[]": {
+      summary: [
+        "A text, or a dot and a name of DNS: any name under it.",
+        "Un texto, o un punto y un nombre de DNS: cualquier nombre que haya debajo.",
+      ],
+    },
+    "authorities[].dns_names": {
+      summary: [
+        "The names of DNS a certificate may have.",
+        "Los nombres de DNS que puede tener un certificado.",
+      ],
+      description: [
+        "One with an asterisk is allowed only if it is written with it.",
+        "Uno con asterisco solo se permite si está escrito con él.",
+      ],
+      without: ["No certificate has one.", "Ningún certificado tiene uno."],
+    },
+    "authorities[].dns_names[]": {
+      summary: [
+        "A name, `a.example.com`, or all under one, `.example.com`.",
+        "Un nombre, `a.example.com`, o todos los que hay debajo de uno, `.example.com`.",
+      ],
+    },
+    "authorities[].ip_addresses": {
+      summary: [
+        "The addresses a certificate may have.",
+        "Las direcciones que puede tener un certificado.",
+      ],
+      without: ["No certificate has one.", "Ningún certificado tiene una."],
+    },
+    "authorities[].ip_addresses[]": {
+      summary: [
+        "An address, `192.0.2.1`, or a network, `192.0.2.0/24`.",
+        "Una dirección, `192.0.2.1`, o una red, `192.0.2.0/24`.",
+      ],
+    },
+    "authorities[].key_usage": {
+      summary: [
+        "What the key of a certificate may do (Key Usage).",
+        "Lo que puede hacer la clave de un certificado (Key Usage).",
+      ],
+      description: [
+        "A certificate has those its request asks for, or all of these if it asks for none. To sign certificates is not one: no authority is certified.",
+        "Un certificado tiene los usos que pide su petición, o todos estos si no pide ninguno. Firmar certificados no es uno de ellos: no se certifica a ninguna autoridad.",
+      ],
+      without: ["`digital_signature` alone.", "Solo `digital_signature`."],
+    },
+    "authorities[].key_usage[]": {
+      summary: ["A use of a key.", "Un uso de una clave."],
+      values: {
+        digital_signature: [
+          "To sign, as a server and a client do in TLS.",
+          "Firmar, como hacen en TLS un servidor y un cliente.",
+        ],
+        content_commitment: [
+          "To sign what cannot be denied later.",
+          "Firmar lo que después no se puede negar.",
+        ],
+        key_encipherment: [
+          "To encrypt keys. Not of a key on a curve.",
+          "Cifrar claves. No es de una clave sobre una curva.",
+        ],
+        data_encipherment: [
+          "To encrypt data. Not of a key on a curve.",
+          "Cifrar datos. No es de una clave sobre una curva.",
+        ],
+        key_agreement: [
+          "To agree on keys. Not of a key of RSA.",
+          "Acordar claves. No es de una clave RSA.",
+        ],
+      },
+    },
+    "authorities[].extended_key_usage": {
+      summary: [
+        "What a certificate may be shown for (Extended Key Usage).",
+        "Para qué se puede presentar un certificado (Extended Key Usage).",
+      ],
+      description: [
+        "A certificate has those its request asks for, or all of these if it asks for none.",
+        "Un certificado tiene los que pide su petición, o todos estos si no pide ninguno.",
+      ],
+    },
+    "authorities[].extended_key_usage[]": {
+      summary: ["A purpose.", "Una finalidad."],
+      values: {
+        server_auth: ["A server of TLS.", "Un servidor de TLS."],
+        client_auth: ["A client of TLS.", "Un cliente de TLS."],
+        code_signing: ["Who signs a program.", "Quien firma un programa."],
+      },
+    },
+    validate: {
+      title: ["What Validate trusts", "En qué confía Validate"],
+      summary: ["What Validate trusts.", "En qué confía Validate."],
+      warning: [
+        "No revocation list is read: a certificate that its authority revoked is Valid, unless it is an object of this server that was revoked here.",
+        "No se lee ninguna lista de revocación: un certificado que revocó su autoridad es Valid, salvo que sea un objeto de este servidor y se haya revocado aquí.",
+      ],
+      without: ["Validate is not offered.", "No se ofrece Validate."],
+    },
+    "validate.trusted_file": {
+      summary: [
+        "The certificates at which a chain may end, in PEM.",
+        "Los certificados en los que puede acabar una cadena, en PEM.",
+      ],
+      description: [
+        "Those of the authorities you trust. They are not those of `listen`, nor of `authorities`, unless you write them.",
+        "Los de las autoridades en las que se confía. No son los de `listen` ni los de `authorities`, salvo que se escriban aquí.",
       ],
     },
     status_socket: {

@@ -24,7 +24,7 @@ use super::journal::{self, Making};
 use super::material::ml_kem::{Set, here};
 use super::operations::{
     Body, Wanted, activated, bits, defined, few, first, invalid, made_here, made_now, missing,
-    new_id, no_dates, no_masks, refusal, too_large, wanted, ways,
+    new_id, no_dates, no_masks, refusal, told_use, too_large, wanted, ways,
 };
 use super::{Core, attributes, catalogue_refusal, key_block, material};
 use crate::door::Call;
@@ -357,7 +357,7 @@ impl Core {
         let mut request = CreateKey::new(
             id.clone(),
             pair.spec.clone(),
-            pair.usage,
+            told_use(pair.usage),
             asked.private.extractable,
         );
         // Of one key alone, they are of both (`same_parameters`).

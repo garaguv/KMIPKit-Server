@@ -61,6 +61,8 @@ pub(super) enum Use {
     Wrap,
     /// Another key, that comes.
     Unwrap,
+    /// Of the key of an authority (the module `certify`), and of no other.
+    Certify,
 }
 
 impl Use {
@@ -68,7 +70,9 @@ impl Use {
     /// (decision 0028).
     fn protects(self) -> bool {
         match self {
-            Use::Encrypt | Use::Sign | Use::Mac | Use::Encapsulate | Use::Wrap => true,
+            Use::Encrypt | Use::Sign | Use::Mac | Use::Encapsulate | Use::Wrap | Use::Certify => {
+                true
+            }
             Use::Decrypt | Use::Verify | Use::VerifyMac | Use::Decapsulate | Use::Unwrap => false,
         }
     }
@@ -93,6 +97,7 @@ impl Use {
                 CryptographicUsageMask::KEY_AGREEMENT,
                 CryptographicUsageMask::UNWRAP_KEY,
             ],
+            Use::Certify => &[CryptographicUsageMask::CERTIFICATE_SIGN],
         }
     }
 
@@ -104,12 +109,14 @@ impl Use {
             Use::Decrypt => Some(Tag::DecryptCounter),
             Use::Sign => Some(Tag::SignCounter),
             Use::Verify => Some(Tag::SignatureVerifyCounter),
+            // A certificate is counted in the public key it is of.
             Use::Mac
             | Use::VerifyMac
             | Use::Encapsulate
             | Use::Decapsulate
             | Use::Wrap
-            | Use::Unwrap => None,
+            | Use::Unwrap
+            | Use::Certify => None,
         }
     }
 
@@ -490,6 +497,7 @@ fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
             &[SymmetricKey, PrivateKey],
             "unwraps a key with a symmetric or a private key",
         ),
+        Use::Certify => (&[PrivateKey], "certifies with a private key"),
     };
     let object_type = object.object_type.known();
     match object_type.is_some_and(|known| takes.contains(&known)) {
@@ -504,7 +512,7 @@ fn fits_the_use(object: &Object, what: Use) -> Result<(), Refusal> {
 /// Whether the key of an object may be used now, by the client that asks:
 /// its attributes, and the state whose special permission the use needed,
 /// if it did.
-fn usable(
+pub(super) fn usable(
     call: &Call<'_>,
     object: &Object,
     what: Use,
@@ -736,6 +744,10 @@ impl Core {
         // revoked in between is not used for the rest of it, unless the
         // client has the permission its new state asks for.
         let ready = self.look(call, piece.id).and_then(|stored| {
+            if self.is_an_authority(call.tenant, piece.id) {
+                let why = "the key of an authority certifies, and does nothing else";
+                return Err(refusal(ResultReason::PermissionDenied, why));
+            }
             if matches!(piece.what, Use::Wrap | Use::Unwrap) {
                 not_destroyed(&stored.object, call.version)?;
             }

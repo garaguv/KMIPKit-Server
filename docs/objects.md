@@ -23,7 +23,7 @@ attributes; where they differ, this page says so.
 | *Create Key Pair* | A new private key in the backend, and its public key: two objects, linked. See [`signatures.md`](signatures.md) | 2.0, 2.1, 3.0 |
 | *Re-key* | A new symmetric key that takes the place of another: see "A key that replaces another" | 2.0, 2.1, 3.0 |
 | *Re-key Key Pair* | The same, of a pair | 2.0, 2.1, 3.0 |
-| *Register* | An object made elsewhere: a symmetric key, a private key, a public key, a secret datum, an opaque object, a certificate | 2.0, 2.1, 3.0 |
+| *Register* | An object made elsewhere: a symmetric key, a private key, a public key, a secret datum, an opaque object, a certificate, a certificate request, a PGP key | 2.0, 2.1, 3.0 |
 | *Import* | An object of another server, with its identifier and its attributes: see "From one server to another" | 2.0, 2.1, 3.0 |
 | *Export* | The object, as *Get*, with all its attributes: see the same | 2.0, 2.1, 3.0 |
 | *Get* | The object, with its secret if it has one and it may leave, in the format it came in or in another the request asks for | 2.0, 2.1, 3.0 |
@@ -43,6 +43,8 @@ attributes; where they differ, this page says so.
 | *Revoke* | The object becomes Compromised, or Deactivated: see "The state" | 2.0, 2.1, 3.0 |
 | *Destroy* | The key is gone from the backend; the object stays, Destroyed | 2.0, 2.1, 3.0 |
 | *Encapsulate*, *Decapsulate* | A secret shared with the owner of a public key, as a new secret datum: see [`crypt.md`](crypt.md#a-secret-to-share) | 3.0 |
+| *Certify*, *Re-certify* | A certificate for a public key, signed by an authority whose key is in the backend, **if the configuration has one**: see [`certificates.md`](certificates.md) | 2.0, 2.1, 3.0 |
+| *Validate* | Whether a chain of certificates is good, **if the configuration says which to trust**: see the same | 2.0, 2.1, 3.0 |
 | *Obliterate* | The object is gone, with its key and its attributes. Its audit trail stays | 3.0 |
 | *Create Credential*, *Create Group*, *Create User* | The users of a client, if the configuration turns them on: see [`configuration.md`](configuration.md#users-made-by-kmip) | 3.0 |
 
@@ -50,7 +52,7 @@ attributes; where they differ, this page says so.
   the object an earlier item of the same batch left (section 6.1). In
   KMIP 2.0 and 2.1 that is the last object the batch made or found
   (*Create*, *Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Register*, *Import*,
-  *Export*, *Locate*), as their section 6.1 and each of them say, and reading or changing another object in between does not
+  *Export*, *Locate*, *Certify*, *Re-certify*), as their section 6.1 and each of them say, and reading or changing another object in between does not
   replace it. In KMIP 3.0 it is the object of the last item that answered
   a *Unique Identifier* (section 6.1: "any operations that successfully
   completes and returns a Unique Identifier"), except the operations that
@@ -76,9 +78,9 @@ An object is kept in two parts
   format of its class: the bytes of a symmetric key, of a secret datum,
   of an opaque object; the PKCS#8 of a private key.
 - **The rest is in the catalogue**: the object as KMIP 2.1 writes it,
-  without its secret. A certificate and a public key have nothing secret,
-  and are whole in the catalogue: no call to the backend is made for
-  them.
+  without its secret. A certificate, a request for one and a public key have
+  nothing secret, and are whole in the catalogue: no call to the backend is
+  made for them.
 
 | *Register* of | Formats taken | Where it is kept |
 |---|---|---|
@@ -88,6 +90,8 @@ An object is kept in two parts
 | A private key | Of RSA: *PKCS#1*, *PKCS#8*, *Transparent RSA Private Key*. Of DSA: *Transparent DSA Private Key*, *PKCS#8*. Of EC, on P-256, P-384 and P-521: *Transparent EC Private Key*, *PKCS#8* | The key in the backend, as its PKCS#8 |
 | A public key | *PKCS#1*, *X.509*, and the four *Transparent* public formats (RSA, DSA, DH, EC) | The catalogue |
 | A certificate | X.509 | The catalogue |
+| A certificate request | PKCS#10, in DER or in PEM, and nothing with it. Not CRMF | The catalogue |
+| A PGP key | *Raw*: its text in ASCII armor | The catalogue, if the text is seen to have a public key and nothing else. If not, its text in the backend, as that of an opaque object |
 | Any other object | — | Not yet: *Feature Not Supported* |
 
 - **What cannot be seen to be public is not kept as a public key.** A
@@ -97,11 +101,17 @@ An object is kept in two parts
 - A symmetric key may come wrapped, and a private one in one of the ways: see
   "[Wrapped keys](#wrapped-keys)". One with attributes inside its *Key Value* is answered
   *Feature Not Supported*.
+- **A PGP key is kept as it came, and no operation uses it**
+  ([decision 0112](decisions/0112-certificate-requests-and-pgp-keys.md)). The server
+  says nothing of what is in its text: its algorithm and its length are those the
+  *Key Block* says, if it says them.
+- **A certificate request says who it is of in KMIP 3.0 alone**, in its *Certificate
+  Attributes*: before it they are of a certificate.
 - A key is registered with its *Cryptographic Algorithm*, its
   *Cryptographic Length* and its *Cryptographic Usage Mask* (section
   6.1.43, table 293). The first two may be in the *Key Block* alone, and
   the request says them even where the server reads them in the key. A
-  secret datum, an opaque object and a certificate need none: the test
+  secret datum, an opaque object, a certificate, a request for one and a PGP key need none: the test
   cases of the Baseline Server register them so.
 - **What a request says twice it says alike.** An attribute the object
   itself gives (the algorithm of a *Key Block*, the *Certificate Type*)

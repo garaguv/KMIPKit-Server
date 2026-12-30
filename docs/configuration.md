@@ -38,6 +38,8 @@ What works today, in KMIP 2.0, 2.1 and 3.0:
 - *Encrypt* and *Decrypt* with a symmetric key ([`crypt.md`](crypt.md));
 - *Sign* and *Signature Verify*, *MAC* and *MAC Verify*
   ([`signatures.md`](signatures.md));
+- *Certify* and *Re-certify* if [`authorities`](#authorities-who-signs-certificates) has one, and
+  *Validate* if [`validate`](#validate-what-validate-trusts) is written ([`certificates.md`](certificates.md));
 - in KMIP 3.0, *Encapsulate* and *Decapsulate*
   ([`crypt.md`](crypt.md#a-secret-to-share)).
 
@@ -214,8 +216,30 @@ hash:
   sha1: true
   md5: false
 
+macs:
+  cbc_mac: false
+
 random:
   max_bytes: 65536
+
+# Only for a server that signs certificates:
+# authorities:
+#   - name: web servers
+#     certificate_file: issuing.pem
+#     key: 6b948af5-3d1e-494a-9092-35f1a75abbfe
+#     clients: [app]
+#     max_days: 90
+#     subject:
+#       O: [Example]
+#       CN: [.example.com]
+#     dns_names: [.example.com]
+#     ip_addresses: [192.0.2.0/24]
+#     key_usage: [digital_signature]
+#     extended_key_usage: [server_auth]
+
+# Only for a server that validates chains of certificates:
+# validate:
+#   trusted_file: roots.pem
 
 status_socket: /run/kmipkit-server/status.sock
 
@@ -1116,6 +1140,20 @@ Neither setting changes what signs, verifies or makes a MAC.
 | `sha1` | `true` | Whether *Hash* hashes with SHA-1. NIST SP 800-131A Rev. 2, section 9, allows it for what is not a signature. **It does not say that two texts are the same** if somebody could choose them: two with one SHA-1 can be made |
 | `md5` | `false` | Whether *Hash* hashes with MD5. No standard of NIST has it. Turn it on for a client that has sums of old files to compare, and nothing else |
 
+## `macs`: what makes a MAC
+
+The block is optional. HMAC, with the hashes of SHA-2 and SHA-3, and CMAC are always there, if the
+backend makes them ([`signatures.md`](signatures.md#macs)).
+
+| Setting | Default | What it is |
+|---|---|---|
+| `cbc_mac` | `false` | Whether *MAC* and *MAC Verify* make a CBC-MAC (ISO 9797-1, algorithm 1; ISO 16609), with a key of AES or of 3DES. If not, one that asks for it is answered *Bad Cryptographic Parameters* |
+
+> [!WARNING]
+> **With `cbc_mac: true`, whoever may ask for the CBC-MAC of texts of several lengths can make that of another
+> text**, with no key. Turn it on only for who has to speak with a program that knows no other, and where every text
+> has the same length, or begins with it. CMAC is the same with that mended.
+
 ## `random`: what *RNG Retrieve* gives
 
 The block is optional.
@@ -1123,6 +1161,59 @@ The block is optional.
 | Setting | Default | What it is |
 |---|---|---|
 | `max_bytes` | 65536 (64 KiB) | The most bytes one *RNG Retrieve* is given. More is *Server Limit Exceeded*. A backend that gives random bytes may have a lower limit of its own, and answers the same. From 1 to 1048576 |
+
+## `authorities`: who signs certificates
+
+A list, none unless it is written. Without it *Certify* and *Re-certify* are not
+offered. [`certificates.md`](certificates.md) has what a client asks and how an authority is made.
+
+```yaml
+authorities:
+  - name: web servers
+    certificate_file: issuing.pem
+    key: 6b948af5-3d1e-494a-9092-35f1a75abbfe
+    clients: [deployer]
+    max_days: 90
+    subject:
+      O: [Example]
+      CN: [.example.com]
+    dns_names: [.example.com]
+    extended_key_usage: [server_auth]
+```
+
+| Setting | Default | What it is |
+|---|---|---|
+| `name` | none | Its name, of your choice, for the log and the audit trail |
+| `certificate_file` | none | Its certificate, in PEM, and nothing else. It is of an authority (`CA:TRUE`), of RSA from 2048 bits or on P-256, P-384 or P-521. No certificate lasts longer than it |
+| `key` | none | The *Unique Identifier* of its private key, an object of this server: Active, with *Certificate Sign* in its mask, not *Extractable* and with no *Usage Limits*. **From then on it only certifies**, for its owner too |
+| `clients` | none | The names of the clients that may certify with it. Each needs `Certify` or `ReCertify` in its `operations` too. All of them are of one [tenant](tenants.md), which is that of the key |
+| `max_days` | 90 | The most days a certificate lasts, and how many one lasts if the client does not say. From 1 to 36500 |
+| `subject` | none | What the subject may have: a block with `C`, `ST`, `L`, `O`, `OU` and `CN`, each a list of the values it may have. A part that is not written is not allowed |
+| `dns_names` | none | The names of DNS a certificate may have among its alternative names |
+| `ip_addresses` | none | The addresses it may have: `192.0.2.1`, or a network, `192.0.2.0/24` |
+| `key_usage` | `digital_signature` | What the key may do: `digital_signature`, `content_commitment`, `key_encipherment`, `data_encipherment` and `key_agreement` |
+| `extended_key_usage` | none | What the certificate may be shown for: `server_auth`, `client_auth` and `code_signing`. One at least |
+
+**A value is the text itself, or a dot and a name of DNS**: `.example.com` allows `a.example.com` and
+`a.b.example.com`, and neither `example.com` nor `*.example.com`. The last one is allowed only if
+it is written so. The same authority may be written several times, with other clients and other names.
+
+> [!WARNING]
+> **Who trusts the authority believes every certificate it signs.** A client that may certify can have one with any
+> name that is written here. If a client of this server is enrolled by `issuer_and_subject_of`, and one of
+> `authorities` could sign that subject, the file is refused: whoever certified would be that client.
+
+## `validate`: what *Validate* trusts
+
+Without this block *Validate* is not offered.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `trusted_file` | none | The certificates at which a chain may end, in PEM. They are not those of `listen.client_ca_file` nor of `authorities`, unless you write them here |
+
+> [!WARNING]
+> **No revocation list is read.** A certificate that its authority revoked is *Valid*, unless it is an object of this
+> server that was [revoked here](certificates.md#validate).
 
 ## `log_level`
 

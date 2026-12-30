@@ -27,7 +27,7 @@ use openssl::x509::X509;
 use super::journal::{self, BUSY_EVERY, Making, NOT_FINISHED};
 use super::operations::{
     Body, Registered, changed, few, first, identifier, invalid, name_taken, named, new_id,
-    no_dates, refusal, room, too_large, visible, ways,
+    no_dates, refusal, room, told_use, too_large, visible, ways,
 };
 use super::wrap::{self, Came, Incoming};
 use super::{Core, attributes, catalogue_refusal, key_block, material, no_tenant, outcome};
@@ -103,7 +103,11 @@ fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
     match attribute.tag().known() {
         // A key is in a format; that of a certificate has two names: Raw in
         // KMIP 3.0 and X.509 before it.
-        Some(Tag::KeyFormatType) => object == ObjectType::Certificate,
+        // The one of a request for one is PKCS#10.
+        Some(Tag::KeyFormatType) => matches!(
+            object,
+            ObjectType::Certificate | ObjectType::CertificateRequest
+        ),
         Some(
             Tag::AlwaysSensitive
             | Tag::CertifyCounter
@@ -140,6 +144,16 @@ fn of_a_server(attribute: &Given, object: ObjectType) -> bool {
 
 /// Whether what an *Import* says of a certificate is what it is.
 fn of_the_certificate(attribute: &Given, object: &ManagedObject) -> bool {
+    if let (Given::X509CertificateSubject(said), ManagedObject::CertificateRequest(_)) =
+        (attribute, object)
+    {
+        let brought = material::brought(object).map(|brought| brought.said);
+        let own = brought
+            .ok()
+            .and_then(|own| first!(own, X509CertificateSubject));
+        return own
+            .is_some_and(|own| own.subject_distinguished_name == said.subject_distinguished_name);
+    }
     let ManagedObject::Certificate(certificate) = object else {
         return false;
     };
@@ -341,7 +355,11 @@ impl Core {
                 | Given::SignatureVerifyCounter(uses) => *uses >= 0,
                 Given::NeverExtractable(never) => !never || !wanted.extractable,
                 Given::KeyFormatType(said) => {
-                    matches!(said.known(), Some(KeyFormatType::Raw | KeyFormatType::X509))
+                    let has: &[KeyFormatType] = match object_type {
+                        ObjectType::CertificateRequest => &[KeyFormatType::Pkcs10],
+                        _ => &[KeyFormatType::Raw, KeyFormatType::X509],
+                    };
+                    said.known().is_some_and(|said| has.contains(&said))
                 }
                 // One of the server's own that says another thing. A hash or a
                 // format it does not have is the word of the client.
@@ -508,7 +526,8 @@ impl Core {
                 let extractable = imported.registered.wanted.extractable;
                 let given = &imported.registered.wanted.given;
                 let parameters = ways(given, &spec, call.version);
-                let mut request = ImportKey::new(label.clone(), spec, usage, extractable, secret);
+                let mut request =
+                    ImportKey::new(label.clone(), spec, told_use(usage), extractable, secret);
                 request.parameters = parameters;
                 request.header = imported.registered.header.clone();
                 let wrong = RefCell::new(None);

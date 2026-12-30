@@ -322,6 +322,7 @@ export const en = {
     Certificate: "Certificate",
     CertificateRequest: "Certificate request",
     OpaqueObject: "Opaque object",
+    PGPKey: "PGP key",
     PrivateKey: "Private key",
     PublicKey: "Public key",
     SecretData: "Secret data",

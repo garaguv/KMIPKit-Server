@@ -16,7 +16,8 @@ use kmipkit::protocol::{Enumerated, Error as Unreadable, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CryptographicAlgorithm, CryptographicUsageMask, Enumeration, KeyCompressionType, KeyFormatType,
-    ObjectType, PaddingMethod, ProtectionStorageMask, ResultReason, State, Tag, UniqueIdentifier,
+    Mask, ObjectType, PaddingMethod, ProtectionStorageMask, ResultReason, State, Tag,
+    UniqueIdentifier,
 };
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit_plugin::{
@@ -264,6 +265,19 @@ pub(super) fn ways(
         _ => None,
     });
     said.map(way).collect()
+}
+
+/// What a key may be used for, as the backend is told it: it has a call to sign and none to certify, so
+/// a key that signs certificates is one that signs. That it signs nothing else is said here, by its mask.
+pub(super) fn told_use(usage: CryptographicUsageMask) -> CryptographicUsageMask {
+    let certifies = CryptographicUsageMask::CERTIFICATE_SIGN;
+    match usage.contains(certifies) {
+        true => {
+            let others = usage.bits() & !certifies.bits();
+            CryptographicUsageMask::from_bits(others) | CryptographicUsageMask::SIGN
+        }
+        false => usage,
+    }
 }
 
 /// The answer to a date that will move the state by itself, when the
@@ -902,8 +916,13 @@ impl Core {
         match secret {
             Some((secret, (spec, usage))) => {
                 let parameters = ways(&wanted.given, &spec, call.version);
-                let mut request =
-                    ImportKey::new(id.clone(), spec, usage, wanted.extractable, secret);
+                let mut request = ImportKey::new(
+                    id.clone(),
+                    spec,
+                    told_use(usage),
+                    wanted.extractable,
+                    secret,
+                );
                 request.parameters = parameters;
                 request.header = header;
                 let wrong = RefCell::new(None);
@@ -927,7 +946,10 @@ impl Core {
                 );
                 made.map_err(|refused| wrong.take().unwrap_or(refused))?;
             }
-            None => self.keep(call, &object(None, true, Vec::new()))?,
+            None => {
+                let object = object(None, true, Vec::new());
+                self.keep(call, &object, outcome(None), |_| Ok(()))?;
+            }
         }
         *call.placeholder = Some(id.0);
         Ok(payload)
@@ -1136,33 +1158,47 @@ impl Core {
     }
 
     /// Adds an object the catalogue keeps whole: one transaction, with
-    /// its line, and nothing for the backend.
-    fn keep(&self, call: &Call<'_>, object: &Object) -> Result<(), Refusal> {
-        let line = AuditLine {
-            request: call.request,
-            client: Some(call.client.to_owned()),
-            user: call.user.map(str::to_owned),
-            door: Some(call.door.text().to_owned()),
-            operation: call.item.operation.to_string(),
-            object: Some(object.id.clone()),
-            outcome: Some(outcome(None)),
+    /// its line, which says `said`, and nothing for the backend.
+    ///
+    /// `beside` writes what else changes with it, as that of
+    /// [`journal_create`](Core::journal_create).
+    pub(super) fn keep(
+        &self,
+        call: &Call<'_>,
+        object: &Object,
+        said: String,
+        beside: impl Fn(&mut dyn Transaction) -> Result<(), StoreError>,
+    ) -> Result<(), Refusal> {
+        let deadline = self.deadline();
+        let line = journal::Asked::of(call).line(&object.id, Some(said));
+        let kept = loop {
+            let kept = self.change(|tx| {
+                beside(tx)?;
+                tx.insert_object(call.tenant, object)?;
+                tx.audit(call.tenant, std::slice::from_ref(&line))
+            });
+            match kept {
+                Err(StoreError::Busy) if Instant::now() < deadline => {
+                    std::thread::sleep(journal::BUSY_EVERY);
+                }
+                kept => break kept,
+            }
         };
-        let kept = self.change(|tx| {
-            tx.insert_object(call.tenant, object)?;
-            tx.audit(call.tenant, std::slice::from_ref(&line))
-        });
-        match kept {
-            Ok(()) => Ok(()),
-            // Nothing of the transaction was saved, its line neither.
-            Err(StoreError::NameTaken) => self.answer(call, &object.id, Err(name_taken())),
-            Err(StoreError::NoTenant) => self.answer(call, &object.id, Err(no_tenant())),
+        // Nothing of the transaction was saved, its line neither.
+        let refused = match kept {
+            Ok(()) => return Ok(()),
+            Err(StoreError::NameTaken) => name_taken(),
+            Err(StoreError::NoTenant) => no_tenant(),
+            Err(StoreError::NotFound) => changed(),
+            Err(StoreError::Busy) => catalogue_refusal(journal::NOT_FINISHED),
             Err(error) => {
                 // The object and its line are saved together or not at
                 // all, and a commit that is cut does not say which.
                 log::error!("request {}: the catalogue: {error}", call.correlation);
-                Err(catalogue_refusal("the catalogue is not available"))
+                return Err(catalogue_refusal("the catalogue is not available"));
             }
-        }
+        };
+        self.answer(call, &object.id, Err(refused))
     }
 
     /// *Get* (KMIP 2.1, section 6.1.19): the object, with its secret if

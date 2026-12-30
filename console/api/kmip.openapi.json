@@ -405,8 +405,14 @@
                   "Certificate": {
                     "$ref": "#/components/schemas/Certificate"
                   },
+                  "CertificateRequest": {
+                    "$ref": "#/components/schemas/CertificateRequest"
+                  },
                   "OpaqueObject": {
                     "$ref": "#/components/schemas/OpaqueObject"
+                  },
+                  "PGPKey": {
+                    "$ref": "#/components/schemas/PGPKey"
                   },
                   "PrivateKey": {
                     "$ref": "#/components/schemas/PrivateKey"
@@ -429,7 +435,17 @@
                   },
                   {
                     "required": [
+                      "CertificateRequest"
+                    ]
+                  },
+                  {
+                    "required": [
                       "OpaqueObject"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "PGPKey"
                     ]
                   },
                   {
@@ -1286,8 +1302,14 @@
                     "Certificate": {
                       "$ref": "#/components/schemas/Certificate"
                     },
+                    "CertificateRequest": {
+                      "$ref": "#/components/schemas/CertificateRequest"
+                    },
                     "OpaqueObject": {
                       "$ref": "#/components/schemas/OpaqueObject"
+                    },
+                    "PGPKey": {
+                      "$ref": "#/components/schemas/PGPKey"
                     },
                     "PrivateKey": {
                       "$ref": "#/components/schemas/PrivateKey"
@@ -1310,7 +1332,17 @@
                     },
                     {
                       "required": [
+                        "CertificateRequest"
+                      ]
+                    },
+                    {
+                      "required": [
                         "OpaqueObject"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "PGPKey"
                       ]
                     },
                     {
@@ -5326,8 +5358,14 @@
                   "Certificate": {
                     "$ref": "#/components/schemas/Certificate"
                   },
+                  "CertificateRequest": {
+                    "$ref": "#/components/schemas/CertificateRequest"
+                  },
                   "OpaqueObject": {
                     "$ref": "#/components/schemas/OpaqueObject"
+                  },
+                  "PGPKey": {
+                    "$ref": "#/components/schemas/PGPKey"
                   },
                   "PrivateKey": {
                     "$ref": "#/components/schemas/PrivateKey"
@@ -5350,7 +5388,17 @@
                   },
                   {
                     "required": [
+                      "CertificateRequest"
+                    ]
+                  },
+                  {
+                    "required": [
                       "OpaqueObject"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "PGPKey"
                     ]
                   },
                   {
@@ -5664,8 +5712,14 @@
                     "Certificate": {
                       "$ref": "#/components/schemas/Certificate"
                     },
+                    "CertificateRequest": {
+                      "$ref": "#/components/schemas/CertificateRequest"
+                    },
                     "OpaqueObject": {
                       "$ref": "#/components/schemas/OpaqueObject"
+                    },
+                    "PGPKey": {
+                      "$ref": "#/components/schemas/PGPKey"
                     },
                     "PrivateKey": {
                       "$ref": "#/components/schemas/PrivateKey"
@@ -5688,7 +5742,17 @@
                     },
                     {
                       "required": [
+                        "CertificateRequest"
+                      ]
+                    },
+                    {
+                      "required": [
                         "OpaqueObject"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "PGPKey"
                       ]
                     },
                     {
@@ -7982,6 +8046,56 @@
             },
             "description": "Links: Certificate Link. KMIP 3.0, like every link below."
           },
+          "CertificateRequestLink": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "NameReference"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "Enumeration"
+                    },
+                    "value": {
+                      "$ref": "#/components/schemas/UniqueIdentifier"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                }
+              ]
+            },
+            "description": "Certificate Request Link."
+          },
           "ChildLink": {
             "type": "array",
             "items": {
@@ -9276,6 +9390,53 @@
             ],
             "description": "Links: Certificate Link. KMIP 3.0, like every link below."
           },
+          "CertificateRequestLink": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "NameReference"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "Enumeration"
+                  },
+                  "value": {
+                    "$ref": "#/components/schemas/UniqueIdentifier"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "integer",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              }
+            ],
+            "description": "Certificate Request Link."
+          },
           "ChildLink": {
             "anyOf": [
               {
@@ -10242,6 +10403,7 @@
           "LastChangeDate",
           "LeaseTime",
           "CertificateLink",
+          "CertificateRequestLink",
           "ChildLink",
           "CredentialLink",
           "DerivationObjectLink",
@@ -10431,6 +10593,24 @@
           "CertificateValue": {
             "$ref": "#/components/schemas/Bytes",
             "description": "Certificate Value: the certificate, in the encoding of its type (DER for X.509)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CertificateRequest": {
+        "type": "object",
+        "required": [
+          "CertificateRequestType",
+          "CertificateRequestValue"
+        ],
+        "properties": {
+          "CertificateRequestType": {
+            "$ref": "#/components/schemas/CertificateRequestType",
+            "description": "Certificate Request Type."
+          },
+          "CertificateRequestValue": {
+            "$ref": "#/components/schemas/Bytes",
+            "description": "Certificate Request Value."
           }
         },
         "additionalProperties": false
@@ -11143,6 +11323,26 @@
             "$ref": "#/components/schemas/Bytes",
             "description": "Opaque Data Value.",
             "x-secret": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "PGPKey": {
+        "type": "object",
+        "required": [
+          "PGPKeyVersion",
+          "KeyBlock"
+        ],
+        "properties": {
+          "PGPKeyVersion": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647,
+            "description": "PGP Key Version."
+          },
+          "KeyBlock": {
+            "$ref": "#/components/schemas/KeyBlock",
+            "description": "Key Block."
           }
         },
         "additionalProperties": false
@@ -12121,6 +12321,22 @@
               "X9_102AKW1",
               "X9_102AKW2",
               "AEAD"
+            ]
+          },
+          {
+            "pattern": "^0x[0-9A-Fa-f]{8}$"
+          }
+        ],
+        "description": "One that the standard gives no name to is its number, in hexadecimal."
+      },
+      "CertificateRequestType": {
+        "type": "string",
+        "anyOf": [
+          {
+            "enum": [
+              "CRMF",
+              "PKCS_10",
+              "PEM"
             ]
           },
           {

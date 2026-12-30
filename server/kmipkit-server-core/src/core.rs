@@ -32,6 +32,7 @@ use kmipkit_plugin::RequestId;
 pub mod adopt;
 // For the battery of the store, which holds a search to `state_at`.
 pub(crate) mod attributes;
+pub mod certify;
 mod change;
 pub mod compare;
 mod crypt;
@@ -60,19 +61,22 @@ mod trail;
 mod turn;
 mod undo;
 mod users;
+mod validate;
 mod wrap;
 
 pub use attributes::{DescribedAttribute, described_attributes};
 pub use users::SeenUser;
 
 /// The objects a client may have.
-pub const OBJECT_TYPES: [ObjectType; 6] = [
+pub const OBJECT_TYPES: [ObjectType; 8] = [
     ObjectType::Certificate,
     ObjectType::SymmetricKey,
     ObjectType::PublicKey,
     ObjectType::PrivateKey,
     ObjectType::SecretData,
     ObjectType::OpaqueObject,
+    ObjectType::PgpKey,
+    ObjectType::CertificateRequest,
 ];
 
 /// What the log says of who is of this tenant: nothing of the default one, as
@@ -185,12 +189,20 @@ pub struct Settings {
     pub hash_sha1: bool,
     /// Whether *Hash* hashes with MD5.
     pub hash_md5: bool,
+    /// Whether *MAC* and *MAC Verify* make a CBC-MAC. False: whoever may ask for the
+    /// MAC of texts of several lengths can make that of another.
+    pub cbc_mac: bool,
     /// The most bytes one *RNG Retrieve* is given.
     pub random_most_bytes: u32,
     /// For how long the audit trail may fail to be sent out of the
     /// catalogue ([`Core::audit_is_sent`]) before the server performs
     /// nothing more. `None`, for ever: the server says so and goes on.
     pub audit_refuse_after: Option<Duration>,
+    /// The authorities that sign certificates. None: *Certify* and *Re-certify*
+    /// are not offered.
+    pub authorities: Vec<certify::Authority>,
+    /// The certificates, in DER, that *Validate* trusts. None: it is not offered.
+    pub trusted: Vec<Vec<u8>>,
     /// How often the catalogue is compared with the backend. A day.
     pub compare_interval: Duration,
     /// How long after a backend said it does not have a key it is asked
@@ -219,8 +231,11 @@ impl Default for Settings {
             verify_sha1: true,
             hash_sha1: true,
             hash_md5: false,
+            cbc_mac: false,
             random_most_bytes: 65_536,
             audit_refuse_after: None,
+            authorities: Vec::new(),
+            trusted: Vec::new(),
             compare_interval: Duration::from_secs(86_400),
             compare_confirm_after: Duration::from_secs(60),
         }
@@ -314,6 +329,17 @@ impl Core {
         if capabilities.declares(Declared::Decapsulate) {
             operations.push(Operation::Decapsulate);
         }
+        match (
+            settings.authorities.is_empty(),
+            capabilities.declares(Declared::Sign),
+        ) {
+            (true, _) => {}
+            (false, true) => operations.extend([Operation::Certify, Operation::ReCertify]),
+            (false, false) => log::warn!(
+                "there are authorities, and the backend does not sign: Certify and Re-certify are \
+                 not offered"
+            ),
+        }
         // What only the catalogue answers is offered whatever the backend.
         operations.extend([
             Operation::Register,
@@ -336,6 +362,9 @@ impl Core {
         ]);
         // No key is used: the core does them with any backend.
         operations.extend([Operation::Hash, Operation::RngRetrieve, Operation::RngSeed]);
+        if !settings.trusted.is_empty() {
+            operations.push(Operation::Validate);
+        }
         if settings.set_defaults {
             operations.push(Operation::SetDefaults);
         }
@@ -839,6 +868,9 @@ impl Operations for Core {
             Some(Operation::CreateKeyPair) => self.create_key_pair(call),
             Some(Operation::ReKey) => self.re_key(call),
             Some(Operation::ReKeyKeyPair) => self.re_key_key_pair(call),
+            Some(Operation::Certify) => self.certify(call),
+            Some(Operation::ReCertify) => self.re_certify(call),
+            Some(Operation::Validate) => self.validate(call),
             Some(Operation::Destroy) => self.destroy(call),
             Some(Operation::Register) => self.register(call),
             Some(Operation::Import) => self.import(call),

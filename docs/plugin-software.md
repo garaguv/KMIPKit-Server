@@ -297,8 +297,11 @@ It wraps and unwraps in the three forms of the contract ([`objects.md`](objects.
 **Its MACs** are HMAC with SHA-224, SHA-256, SHA-384 and SHA-512. A key of
 one of them makes that one alone, and a key of a cipher makes any. A MAC is
 compared in constant time, and whole: one cut short is wrong. HMAC with
-SHA-1, MD5 or SHA-3 and CMAC are refused, `UnsupportedParameters`
-([decision 0034](decisions/0034-macs.md)).
+SHA-1, MD5 or SHA-3 is refused, `UnsupportedParameters`
+([decision 0034](decisions/0034-macs.md)). A key of AES or of 3DES makes a CMAC and a CBC-MAC
+too, if the *Block Cipher Mode* says it, whole or cut to the *Tag Length*
+([decision 0113](decisions/0113-macs-of-a-block-cipher.md)): with the known answers of NIST SP 800-38B
+and of FIPS 113.
 
 ## What it answers when it refuses
 

@@ -111,6 +111,11 @@ fn cipher(
     })
 }
 
+/// The block cipher of a key in CBC, which a MAC is made with.
+pub(crate) fn cbc(algorithm: CryptographicAlgorithm, bits: u32) -> Option<Cipher> {
+    cipher(algorithm, bits, Some(BlockCipherMode::Cbc)).map(|(_, cipher)| cipher)
+}
+
 /// Checks a request against the key it names, and chooses its cipher.
 ///
 /// The request is the whole data or the first piece of long data: the

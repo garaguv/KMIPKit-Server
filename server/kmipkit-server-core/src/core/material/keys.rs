@@ -156,7 +156,7 @@ pub(in crate::core) fn curve_for(
 }
 
 /// The curve of a key, if it is on one that this server reads.
-pub(super) fn curve_of<T: HasPublic>(key: &PKeyRef<T>) -> Option<RecommendedCurve> {
+pub(in crate::core) fn curve_of<T: HasPublic>(key: &PKeyRef<T>) -> Option<RecommendedCurve> {
     let nid = key.ec_key().ok()?.group().curve_name()?;
     let known = CURVES.iter().find(|(_, known, _)| *known == nid);
     known.map(|(curve, ..)| *curve)
@@ -182,7 +182,7 @@ pub(super) fn formats(
 }
 
 /// The algorithm of a key, if this server reads its keys.
-pub(super) fn algorithm_of<T>(key: &PKeyRef<T>) -> Option<CryptographicAlgorithm> {
+pub(in crate::core) fn algorithm_of<T>(key: &PKeyRef<T>) -> Option<CryptographicAlgorithm> {
     let known = FORMATS.iter().find(|(_, id, ..)| *id == key.id());
     let of_ml_kem = || ml_kem::Set::of(key).map(|set| set.algorithm);
     known.map(|(algorithm, ..)| *algorithm).or_else(of_ml_kem)
@@ -191,7 +191,7 @@ pub(super) fn algorithm_of<T>(key: &PKeyRef<T>) -> Option<CryptographicAlgorithm
 /// The *Cryptographic Length* of a key: the bits of its modulus, or of
 /// the order of its curve (KMIP 2.1, sections 3.1, table 11, and 6.1.9). Of
 /// ML-KEM, those of its public half.
-pub(super) fn bits_of<T: HasPublic>(key: &PKeyRef<T>) -> i32 {
+pub(in crate::core) fn bits_of<T: HasPublic>(key: &PKeyRef<T>) -> i32 {
     let bits = i32::try_from(key.bits()).unwrap_or(i32::MAX);
     ml_kem::Set::of(key).map_or(bits, |set| set.bits(false))
 }

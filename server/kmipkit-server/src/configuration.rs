@@ -264,6 +264,7 @@ impl Configuration {
         let looks = [self.looks(&start), self.looks(last)].concat();
         let known: HashSet<_> = looks.iter().map(known_as).collect();
         let mut are_authorities = true;
+        let mut left_out = Vec::new();
         for look in self.looks(file) {
             let is_certificate = matches!(look.what, What::Certificate(_));
             if known.contains(&known_as(&look)) && (are_authorities || !is_certificate) {
@@ -280,6 +281,11 @@ impl Configuration {
             let known = |place| at(last, place).cloned();
             match &look.what {
                 What::Name => put(file, &look.place, Some(text("127.0.0.1:0"))),
+                // The rest of it is of that certificate, and no other stands in its
+                // place. Once all have been looked at, so that each has its number.
+                What::File if look.place.starts_with("authorities[") => {
+                    left_out.extend(look.place.split(['[', ']']).nth(1).map(str::to_owned));
+                }
                 What::File => put(file, &look.place, known(&look.place)),
                 What::Secret => put(file, &look.place, known("listen.key_file")),
                 What::Certificate(option) => {
@@ -289,6 +295,13 @@ impl Configuration {
                 }
             }
             not_checked.push(look.place);
+        }
+        if let Some(Node::List(authorities)) = at_mut(file, "authorities") {
+            let mut number = 0..;
+            authorities.retain(|_| {
+                let number = number.next().map(|number: usize| number.to_string());
+                !number.is_some_and(|number| left_out.contains(&number))
+            });
         }
         Ok(())
     }
@@ -728,7 +741,7 @@ pub(crate) fn finding(said: &str) -> Value {
     const UNKNOWN: &str = "is not a setting";
     let is_place = |text: &&str| {
         let mut bytes = text.bytes();
-        bytes.all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b'[' | b']'))
+        bytes.all(|byte| matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'[' | b']'))
     };
     // A key that nobody knows may be called anything.
     let unknown = said

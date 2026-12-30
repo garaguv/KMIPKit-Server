@@ -235,6 +235,9 @@
       "sha1": true,
       "md5": false
     },
+    "macs": {
+      "cbc_mac": false
+    },
     "random": {
       "max_bytes": 65536
     },
