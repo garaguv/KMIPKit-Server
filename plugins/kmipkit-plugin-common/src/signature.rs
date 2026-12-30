@@ -40,26 +40,79 @@ pub const CURVES: [(RecommendedCurve, Nid, u32); 3] = [
     (RecommendedCurve::P521, Nid::SECP521R1, 521),
 ];
 
-/// Whether a private key is one whole key: its public half is that of its private one, and the
-/// numbers of RSA go together. OpenSSL reads one that is not, and gives the public half that it
-/// says: that of anybody. Of Ed25519 and ML-KEM it makes the public half itself.
-pub fn is_whole(key: &PKeyRef<Private>) -> bool {
-    let checked = || match key.id() {
-        Id::RSA if key.bits() > *RSA_SIGNS.end() => Ok(false),
-        Id::RSA => key.rsa()?.check_key(),
-        Id::EC => key.ec_key()?.check_key().map(|()| true),
-        Id::DSA if key.bits() > *RSA_SIGNS.end() => Ok(false),
-        Id::DSA => {
-            let dsa = key.dsa()?;
-            let (mut ctx, mut own) = (BigNumContext::new()?, BigNum::new()?);
-            own.mod_exp(dsa.g(), dsa.priv_key(), dsa.p(), &mut ctx)?;
-            Ok(own == *dsa.pub_key())
-        }
-        _ => Ok(true),
+/// The DSA keys that sign: those of FIPS 186-4.
+const DSA_MOST: i32 = 3072;
+
+/// The most bytes of a private key in PKCS#8 that is read. The largest of RSA has some 4700; and
+/// OpenSSL computes the public number of one of DSA while it reads it, with numbers of any size,
+/// before anybody can look at them.
+pub const MOST_PKCS8: usize = 6 * 1024;
+
+/// A private key that comes from outside, as its PKCS#8, if it is one whole key: its public half is
+/// that of its private one, and the numbers of RSA go together. OpenSSL reads one that is not, and
+/// gives the public half that it says: that of anybody. Of Ed25519 and ML-KEM it makes the public
+/// half itself.
+///
+/// **What costs is done last**, with numbers that are no longer than those of a key
+/// ([`goes_together`]): whoever sends a key chooses each of them, and to test whether one is prime takes
+/// a time that grows with the cube of its length.
+pub fn whole_key(pkcs8: &[u8]) -> Option<PKey<Private>> {
+    if pkcs8.len() > MOST_PKCS8 {
+        return None;
+    }
+    let checked = || {
+        let key = PKey::private_key_from_pkcs8(pkcs8)?;
+        let whole = goes_together(&key)?
+            && match key.id() {
+                Id::RSA => key.rsa()?.check_key()?,
+                Id::EC => key.ec_key()?.check_key().map(|()| true)?,
+                Id::DSA => {
+                    let dsa = key.dsa()?;
+                    let (mut ctx, mut own) = (BigNumContext::new()?, BigNum::new()?);
+                    own.mod_exp(dsa.g(), dsa.priv_key(), dsa.p(), &mut ctx)?;
+                    own == *dsa.pub_key()
+                }
+                _ => true,
+            };
+        Ok::<_, ErrorStack>(whole.then_some(key))
     };
-    let whole = checked().unwrap_or(false);
+    let whole = checked().unwrap_or(None);
     let _ = ErrorStack::get();
     whole
+}
+
+/// Whether the numbers of a private key have the lengths of those of one, and the primes of RSA
+/// are those of its modulus: all that is seen with a product, before anything that costs.
+fn goes_together(key: &PKeyRef<Private>) -> Result<bool, ErrorStack> {
+    Ok(match key.id() {
+        Id::RSA => {
+            let rsa = key.rsa()?;
+            let (n, Some(p), Some(q)) = (rsa.n(), rsa.p(), rsa.q()) else {
+                return Ok(false);
+            };
+            let most = i32::try_from(*RSA_SIGNS.end()).unwrap_or(0);
+            let of_the_key = [rsa.e(), rsa.d(), p, q];
+            let parts = [rsa.dmp1(), rsa.dmq1(), rsa.iqmp()];
+            let mut all = of_the_key.into_iter().chain(parts.into_iter().flatten());
+            if n.num_bits() > most || all.any(|number| number > n) {
+                return Ok(false);
+            }
+            // It also refuses one of more than two primes.
+            let (mut ctx, mut product) = (BigNumContext::new()?, BigNum::new()?);
+            product.checked_mul(p, q, &mut ctx)?;
+            product == *n
+        }
+        Id::DSA => {
+            let dsa = key.dsa()?;
+            let (p, q) = (dsa.p(), dsa.q());
+            p.num_bits() <= DSA_MOST
+                && q < p
+                && dsa.g() < p
+                && dsa.pub_key() < p
+                && dsa.priv_key() < q
+        }
+        _ => true,
+    })
 }
 
 /// The curves of the plugins that have no other limit than OpenSSL, beside those: P-224, those of
@@ -557,5 +610,83 @@ pub fn verify<W: From<Hashing> + TryInto<Hashing>>(
             let signature = req.signature.unwrap_or_default();
             Ok(Verified::new(plan.verify(&key, &digest, signature)?))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use openssl::dsa::Dsa;
+    use openssl::rsa::Rsa;
+
+    use super::*;
+
+    fn small(number: u32) -> BigNum {
+        BigNum::from_u32(number).unwrap()
+    }
+
+    fn long(bits: i32) -> BigNum {
+        let mut long = BigNum::new().unwrap();
+        long.set_bit(bits - 1).unwrap();
+        long.add_word(1).unwrap();
+        long
+    }
+
+    fn own(number: &openssl::bn::BigNumRef) -> BigNum {
+        number.to_owned().unwrap()
+    }
+
+    /// Each number of a key is measured before anything is computed with it.
+    #[test]
+    fn a_number_that_is_too_long_is_seen_before_what_costs() {
+        let good = Rsa::generate(2048).unwrap();
+        let whole = PKey::from_rsa(good.clone()).unwrap();
+        assert!(goes_together(&whole).unwrap());
+        assert!(whole_key(&whole.private_key_to_pkcs8().unwrap()).is_some());
+        for changed in 0..7 {
+            let of = |at: usize, number: Option<&openssl::bn::BigNumRef>| match at == changed {
+                true => long(30_000),
+                false => own(number.unwrap()),
+            };
+            let key = Rsa::from_private_components(
+                own(good.n()),
+                of(0, Some(good.e())),
+                of(1, Some(good.d())),
+                of(2, good.p()),
+                of(3, good.q()),
+                of(4, good.dmp1()),
+                of(5, good.dmq1()),
+                of(6, good.iqmp()),
+            );
+            let key = PKey::from_rsa(key.unwrap()).unwrap();
+            assert!(!goes_together(&key).unwrap(), "the number {changed}");
+        }
+        // Primes that are short, and not those of the modulus.
+        let (three, seven) = (small(3), small(7));
+        let (e, d) = (own(good.e()), own(good.d()));
+        let key = Rsa::from_private_components(
+            own(good.n()),
+            e,
+            d,
+            three,
+            seven,
+            small(1),
+            small(1),
+            small(1),
+        );
+        assert!(!goes_together(&PKey::from_rsa(key.unwrap()).unwrap()).unwrap());
+
+        let numbers = || [long(2048), long(256), small(2), small(5), small(4)];
+        for changed in 0..5 {
+            let mut all = numbers();
+            all[changed] = long(30_000);
+            let [p, q, g, x, y] = all;
+            let key = Dsa::from_private_components(p, q, g, x, y).unwrap();
+            let key = PKey::from_dsa(key).unwrap();
+            assert!(!goes_together(&key).unwrap(), "the number {changed}");
+        }
+        let [p, q, g, x, y] = numbers();
+        let key = Dsa::from_private_components(p, q, g, x, y).unwrap();
+        assert!(goes_together(&PKey::from_dsa(key).unwrap()).unwrap());
+        assert!(whole_key(&vec![0x30; MOST_PKCS8 + 1]).is_none());
     }
 }

@@ -269,6 +269,13 @@ fn all(run: &mut Run<'_>) -> Checked {
         true => Some(run.aes_for(both, &KeyBlockHeader::new("K0", 'B'), false)?),
         false => None,
     };
+    let other = run.aes_for(usage(), &KeyBlockHeader::new("D0", 'B'), true)?;
+    if let (Some(one), Some(other)) = (&key.facts.fingerprint, &other.facts.fingerprint) {
+        ensure!(
+            one.len() >= 16 && one != other,
+            "the fingerprint of a key has 16 bytes or more, and tells it from any other"
+        );
+    }
     if let Some(kek) = &kek {
         in_a_key_block(run, &key, kek)?;
     }
@@ -330,6 +337,18 @@ fn stays_kept(run: &mut Run<'_>, what: &str, kept: &Kept, wrapped: Wrapped) -> C
         !created.facts.leaves(),
         "{call} makes a key that leaves: whoever brings it so takes it out"
     );
+    Ok(())
+}
+
+/// Two objects with the same key have one fingerprint, if the backend gives them.
+fn is_one_key(one: &Kept, other: &Kept) -> Checked {
+    if let (Some(a), Some(b)) = (&one.facts.fingerprint, &other.facts.fingerprint) {
+        ensure!(
+            a == b,
+            "a key that came back has another fingerprint than it had: it is of the bytes, and not of \
+             the object"
+        );
+    }
     Ok(())
 }
 
@@ -456,6 +475,7 @@ fn comes_back(run: &mut Run<'_>, form: &str, key: &Kept, asked: &UnwrapKey) -> C
              whether they are the same"
         )),
     }
+    is_one_key(key, &back)?;
     if run.capabilities.labels {
         let again = run.unwrap(&id, asked);
         if let Ok(created) = &again {

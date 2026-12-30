@@ -622,6 +622,9 @@ message KeyFacts {
   KeyBlockHeader header = 9;
   // Its check value. Absent: the backend gives none.
   CheckValue check_value = 10;
+  // What tells its bytes from those of any other key: 16 bytes or more. Absent: the
+  // backend does not say it.
+  optional bytes fingerprint = 11;
 }
 
 // What a key block says of its key, but for its algorithm. Each is as ASC X9.143

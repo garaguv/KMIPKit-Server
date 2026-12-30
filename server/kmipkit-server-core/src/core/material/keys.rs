@@ -93,7 +93,7 @@ const MOST_NUMBER: usize = 8192 / 8 + 8;
 /// it reads its *PKCS#8*, with numbers of any size, before anything here
 /// can look at them: with 6 KiB of them that took 1.4 seconds, less than
 /// the largest RSA key takes to check.
-const MOST_DER: usize = 6 * 1024;
+pub(in crate::core) const MOST_DER: usize = 6 * 1024;
 
 /// The algorithms whose keys are read, and the formats each half is given
 /// in, its default first.

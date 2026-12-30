@@ -262,6 +262,7 @@ the data: it goes to the log of the server, and the client is told one thing.
 | A key is made with what its key block was to say, and its facts say it | 21 | `MakesAnotherHeader`, `HidesItsHeader` |
 | What the facts say is what was asked, with the optional blocks that the backend adds, and no more exportable | 21 | `LosesAnOptionalBlock`, `ExportsMoreThanAsked` |
 | The check value of a key is its own, of a key of HMAC too | 21 | `WrongCheckValue`, `WrongHmacCheckValue`, `ExportsOtherBytes` |
+| The fingerprint of a key, if there is one, has 16 bytes or more, is the same when the key comes back, and is another for another key | 21 | `FingerprintsTheObject`, `FingerprintsAllAlike`, `ShortFingerprint` |
 | A key block says no more of its key than the facts do | 21 | `AnotherHeaderInBlock` |
 | A key block that is asked for with a narrower mode of use says it, or is refused | 21 | `IgnoresTheModeAsked` |
 | The answer of `wrap_key` says what the key block does | 21 | `HidesWhatTheBlockSays` |
@@ -291,6 +292,7 @@ if it has them. Nothing looks at these:
   of its own passes. Try yours with an example of the standard, or with the software
   plugin on the other side ([`plugin-software.md`](plugin-software.md#key-blocks)).
 - **Whether a key that wraps is as strong as the one that is wrapped.**
+- **How long a private key takes to be refused**, when its numbers are not those of one: measure them before you test them ([`contract.md`](contract.md)).
 - **Whether a key block is as long for a short key as for a long one.** Two that are the
   same are said in a note.
 - **What `Pkcs8` gives, of a backend that takes no key to wrap with**: it comes back the same, and nobody else opened it.

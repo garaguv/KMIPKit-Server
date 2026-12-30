@@ -30,6 +30,7 @@ use kmipkit_plugin::{
     CreateKey, Created, DeriveKey, DeriveMethod, KeyBlockHeader, KeyClass, KeyRef, KeySpec,
     ObjectId,
 };
+use openssl::hash::MessageDigest;
 
 use super::crypt::{Part, Piece, Use, key_of};
 use super::journal::{self, Making};
@@ -39,7 +40,9 @@ use super::operations::{
 };
 use super::pairs::no_links;
 use super::signing::digest_bytes;
-use super::{Core, Settings, attributes, catalogue_refusal, key_block, material, outcome};
+use super::{
+    Core, Settings, attributes, backend_refusal, catalogue_refusal, key_block, material, outcome,
+};
 use crate::door::Call;
 use crate::extensions::{
     DUKPT_INITIAL_KEY, EMV_CARD_KEY_A, EMV_CARD_KEY_B, EMV_CARD_KEY_C, EMV_SESSION_KEY,
@@ -624,13 +627,16 @@ pub(super) fn hash_of_parts(parts: &[&[u8]]) -> String {
 }
 
 /// What says which bytes a base has, whichever its object: what a secret was made of, if two keys
-/// share it; or else its *Digest*, the check value of its key block or, with none, the object
-/// itself. Two objects have the same bytes if a secret is shared again, or if a key that left in a
-/// key block comes back.
+/// share it; the fingerprint of its backend, which is long; or, of a backend that gives none, its *Digest*, the
+/// check value of its key block or the object itself. Two objects have the same bytes if a secret is shared
+/// again, or if a key that left in a key block comes back.
 ///
-/// The *Digest* of a secret that a client brought counts for that client alone: it may be a
-/// password, and another would find out that somebody has the same.
-fn bytes_of_a_base(object: &Object, kept: &[Given]) -> String {
+/// **By a check value two keys of a tenant may be taken for one**: it has a few bytes. Then what
+/// the second would derive is refused, and never the other way.
+///
+/// Of a secret that a client brought it counts for that client alone: it may be a password, and
+/// another would find out that somebody has the same.
+fn bytes_of_a_base(object: &Object, kept: &[Given], fingerprint: Option<&[u8]>) -> String {
     let length = first!(kept, CryptographicLength).unwrap_or(0).to_be_bytes();
     let digest = kept.iter().find_map(|given| match given {
         Given::Digest(it) if it.hashing_algorithm == HashingAlgorithm::Sha256 => {
@@ -638,22 +644,49 @@ fn bytes_of_a_base(object: &Object, kept: &[Given]) -> String {
         }
         _ => None,
     });
-    match (
-        digest,
-        attributes::made_of(kept),
-        key_block::check_value(kept),
-    ) {
-        (_, Some(made_of), _) => made_of.to_owned(),
-        (Some(digest), ..) => {
-            let is_a_key = object.object_type == ObjectType::SymmetricKey;
-            let whose = if is_a_key { "" } else { &object.owner };
-            hash_of_parts(&[b"digest", digest, whose.as_bytes()])
-        }
-        (None, None, Some((method, value))) => {
+    let is_a_key = object.object_type == ObjectType::SymmetricKey;
+    let whose = if is_a_key { "" } else { &object.owner };
+    if let Some(made_of) = attributes::made_of(kept) {
+        return made_of.to_owned();
+    }
+    match (fingerprint, digest, key_block::check_value(kept)) {
+        (Some(all), ..) => hash_of_parts(&[b"fingerprint", all, whose.as_bytes()]),
+        (_, Some(digest), _) => hash_of_parts(&[b"digest", digest, whose.as_bytes()]),
+        (.., Some((method, value))) => {
             hash_of_parts(&[b"check value", method.as_bytes(), value, &length])
         }
         _ => hash_of_parts(&[b"object", object.id.0.as_bytes()]),
     }
+}
+
+/// The salt of HKDF as HMAC takes a key: one that is longer than a block of the hash is its hash,
+/// and it ends in zeros (RFC 2104, section 2). With none it is all zeros (RFC 5869, section 2.2).
+fn salt_as_it_is_taken(salt: &[u8], hash: HashingAlgorithm) -> Result<Vec<u8>, Refusal> {
+    use HashingAlgorithm as H;
+    let (block, digest) = match hash {
+        H::Sha224 => (64, MessageDigest::sha224()),
+        H::Sha256 => (64, MessageDigest::sha256()),
+        H::Sha384 => (128, MessageDigest::sha384()),
+        H::Sha512 => (128, MessageDigest::sha512()),
+        H::Sha3_224 => (144, MessageDigest::sha3_224()),
+        H::Sha3_256 => (136, MessageDigest::sha3_256()),
+        H::Sha3_384 => (104, MessageDigest::sha3_384()),
+        H::Sha3_512 => (72, MessageDigest::sha3_512()),
+        _ => {
+            return Err(unsupported(format!(
+                "this server derives nothing with {hash:?}"
+            )));
+        }
+    };
+    let mut salt = match salt.len() > block {
+        true => openssl::hash::hash(digest, salt)
+            .map_err(|_| catalogue_refusal("the server failed"))?
+            .to_vec(),
+        false => salt.to_vec(),
+    };
+    let ends = salt.iter().rposition(|byte| *byte != 0);
+    salt.truncate(ends.map_or(0, |at| at + 1));
+    Ok(salt)
 }
 
 /// Of what a key is derived, and what it is for: **the one rule that keeps the same bytes from
@@ -664,19 +697,20 @@ fn bytes_of_a_base(object: &Object, kept: &[Given]) -> String {
 /// *ENCRYPT* is that of any data that has it, and what SP 800-108 gives first is an *HMAC*. So a
 /// base derives for one use. HKDF begins with a key that no other method makes, of the salt, and
 /// PBKDF2 adds up a thousand steps: there it is for each salt and data.
-fn what_it_is_for(asked: &Asked, base: &str, ways: &Ways, ready: &Ready) -> (String, String) {
-    let hash = ways.parameters.hashing_algorithm.map(Enumerated::value);
-    let hash = hash.unwrap_or(0).to_be_bytes();
+fn what_it_is_for(
+    asked: &Asked,
+    base: &str,
+    ways: &Ways,
+    ready: &Ready,
+) -> Result<(String, String), Refusal> {
+    let named = ways.parameters.hashing_algorithm;
+    let hash = named.map_or(0, Enumerated::value).to_be_bytes();
     let of = match asked.method {
         DeriveMethod::Hkdf => {
-            // As HMAC takes a key: one that is longer than a block is its hash, and it ends in
-            // zeros (RFC 2104, section 2).
-            let salt = ways.salt.as_deref().unwrap_or_default();
-            let ends = salt
-                .iter()
-                .rposition(|byte| *byte != 0)
-                .map_or(0, |at| at + 1);
-            hash_of_parts(&[b"HKDF", base.as_bytes(), &hash, &salt[..ends], &ways.data])
+            let hashed = named.and_then(Enumerated::known);
+            let hashed = hashed.unwrap_or(HashingAlgorithm::Sha256);
+            let salt = salt_as_it_is_taken(ways.salt.as_deref().unwrap_or_default(), hashed)?;
+            hash_of_parts(&[b"HKDF", base.as_bytes(), &hash, &salt, &ways.data])
         }
         DeriveMethod::Pbkdf2 => {
             let salt = ways.salt.as_deref().unwrap_or_default();
@@ -693,10 +727,19 @@ fn what_it_is_for(asked: &Asked, base: &str, ways: &Ways, ready: &Ready) -> (Str
         asked.spec.algorithm.map_or(0, Enumerated::value),
         asked.usage.bits(),
         block.unwrap_or_default(),
-        if ready.extractable { "leaves" } else { "stays" },
-        if ready.sensitive { ", sensitive" } else { "" },
+        match asked.method {
+            // Each of the two says it of its own: the other has the same, as it said.
+            DeriveMethod::Agree => "agreed",
+            _ if ready.extractable => "leaves",
+            _ => "stays",
+        },
+        match asked.method {
+            DeriveMethod::Agree => "",
+            _ if ready.sensitive => ", sensitive",
+            _ => "",
+        },
     );
-    (of, what)
+    Ok((of, what))
 }
 
 /// Whether a key that derives does nothing else. The mask of an object never changes.
@@ -910,16 +953,28 @@ impl Core {
         }
         let id = new_id()?;
         // Asked before anything changes (decision 0013, point 8).
+        let (label, key) = key_of(object)?;
+        // Asked for each time: what is known of the bytes is of the backend, and is kept nowhere.
+        let deadline = self.deadline();
+        let context = journal::Asked::of(call);
+        let facts = self.gate.call(deadline, |backend| {
+            backend.describe_key(&context.context(deadline), &label, &key)
+        });
+        let facts = facts.map_err(|error| {
+            self.heard(call.tenant, &object.id, &error);
+            backend_refusal(&error, false)
+        })?;
+        let fingerprint = facts.fingerprint.as_deref();
         match call.fits(&[identifier(&id, call.version)?]) {
             true => Ok(Ready {
-                key: key_of(object)?,
+                key: (label, key),
                 ways,
                 header,
                 extractable,
                 sensitive: asked.wanted.sensitive || sensitive,
                 never_left: is(first!(kept, NeverExtractable)),
                 always_sensitive: is(first!(kept, AlwaysSensitive)),
-                base: bytes_of_a_base(object, kept),
+                base: bytes_of_a_base(object, kept, fingerprint),
                 id,
             }),
             false => Err(too_large()),
@@ -980,7 +1035,10 @@ impl Core {
             Some(public) => Some(self.agreed_by(call, base, public)?),
             None => None,
         };
-        let (of, what) = what_it_is_for(asked, &ready.base, ways, &ready);
+        let (of, what) = match what_it_is_for(asked, &ready.base, ways, &ready) {
+            Ok(told) => told,
+            Err(refused) => return self.answer(call, base, Err(refused)),
+        };
         let of = made_of.as_ref().unwrap_or(&of);
         let mut new = CreateKey::new(
             id.clone(),

@@ -712,6 +712,11 @@ impl Core {
                     let why = "a private key that comes with Encrypt is in PKCS#8";
                     return Err(refusal(ResultReason::KeyFormatTypeNotSupported, why));
                 }
+                // As one in the clear: what is longer than any key is given to nobody.
+                if bytes.len() > material::MOST_DER + 16 {
+                    let why = "the wrapped key is longer than a private key";
+                    return Err(refusal(ResultReason::InvalidField, why));
+                }
                 KeyClass::Private
             }
             _ => {

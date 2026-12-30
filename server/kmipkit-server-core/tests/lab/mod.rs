@@ -236,6 +236,24 @@ impl Lab {
         self.desk = desk_of(&self.core, self.tenant);
     }
 
+    /// The same, on a catalogue that does not answer while the server starts: it is held, and
+    /// attends when a pass finds that it answers.
+    pub fn restart_with_the_catalogue_away(&mut self) {
+        let backend = opened(&*self.plugin, self.descriptions.as_ref());
+        let store = FailingStore::new(Box::new(self.catalogue.open("fake").unwrap()));
+        let store = Arc::new(store);
+        store.away(true);
+        let (backend, cuts) = FailingBackend::new(backend);
+        let (shared, gate) = (Box::new(Arc::clone(&store)), Gate::new(Box::new(backend)));
+        let core = Arc::new(Core::new(shared, gate, self.settings.clone()));
+        assert!(core.held().is_some());
+        store.away(false);
+        core.pass();
+        assert_eq!(core.held(), None);
+        (self.store, self.cuts, self.core) = (store, cuts, core);
+        self.desk = desk_of(&self.core, self.tenant);
+    }
+
     /// Lets a client process with its keys in this state, until the lab starts again.
     pub fn permit(&mut self, client: &str, state: State) {
         self.desk = desk_with(&self.core, self.tenant, Some((client, state)));

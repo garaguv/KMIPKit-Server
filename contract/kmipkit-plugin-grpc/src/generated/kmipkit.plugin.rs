@@ -400,6 +400,10 @@ pub struct KeyFacts {
     /// Its check value. Absent: the backend gives none.
     #[prost(message, optional, tag = "10")]
     pub check_value: ::core::option::Option<CheckValue>,
+    /// What tells its bytes from those of any other key: 16 bytes or more. Absent: the
+    /// backend does not say it.
+    #[prost(bytes = "vec", optional, tag = "11")]
+    pub fingerprint: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
 /// What a key block says of its key, but for its algorithm. Each is as ASC X9.143
 /// writes it. Since 0.5.

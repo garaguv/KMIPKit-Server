@@ -282,6 +282,9 @@ pub struct Core {
     audit_sent: Mutex<Instant>,
     /// Whether the catalogue was restored from a copy.
     held: Mutex<restored::Held>,
+    /// Whether the keys of the catalogue have their marks ([`facts`]), since it was last
+    /// held: nothing is attended before.
+    marked: AtomicBool,
     /// Held while the catalogue is asked it: the last answer is the newest.
     looking: Mutex<()>,
     /// Whose turn it is, of the changes that lost to another.
@@ -407,6 +410,7 @@ impl Core {
             watched: Mutex::default(),
             audit_sent: Mutex::new(Instant::now()),
             held: Mutex::default(),
+            marked: AtomicBool::new(false),
             looking: Mutex::default(),
             turns: turn::Turns::default(),
         };
@@ -416,9 +420,6 @@ impl Core {
             core.hold_unasked(&error);
         }
         core.tell_defaults();
-        if core.held().is_none() {
-            core.mark_all();
-        }
         core
     }
 

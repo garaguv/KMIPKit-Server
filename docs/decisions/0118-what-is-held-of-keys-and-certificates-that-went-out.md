@@ -34,7 +34,8 @@ A link is the word of a client. So is a certificate that it registers. And an ob
    - **One gate where keys come in, and not one for each use.** To ask in each operation that opens something had been tried, and one was left out. A new operation writes its object as all do.
 4. **And a private key opens something only if that is known of it**: *Decrypt*, *Decapsulate*, unwrapping and *Derive Key*. It is asked in the one function through which every use of a key goes, and each use
    says there whether it opens, or the server does not compile. It is for what a catalogue had from before:
-   - the server gives its mark to each key and certificate that has none before it attends, from what it keeps or, of a private key, from its backend;
+   - the server gives its mark to each key and certificate that has none, the public ones first, from what it keeps or, of a private key, from its backend. **Nothing is attended before**, however it comes to attend: when it starts, when a
+     catalogue that did not answer does, or when one that was restored is accepted. If it cannot, it goes on holding the catalogue, says why, and tries again;
    - a private key whose public half was trusted already, or whose backend does not say which it is, **opens nothing**. It signs, and it is destroyed, as any other.
    - It is said that the private key is or was in the server, and not whose it is. In another tenant it is in another place, and nothing is said.
 5. **Of a symmetric key**, the server cannot see that two are the same: a device gives no hash of a key. What it can keep is that a key that it made to wrap does not come
@@ -60,7 +61,7 @@ A link is the word of a client. So is a certificate that it registers. And an ob
 9. ***Re-certify* with no certificate request is for a certificate that this server signed, and with the proof that *Certify* asks**: the certificate has a link to a public key,
    that one to a private key of the client, and the backend says that it is its half. Any other renewal has a request, which the key signs.
    - **So the backend has to be right.** A private key in PKCS#8 says which its public half is, and may say that of another. The contract asks the backend to see that they go together, and the checker tries it: whoever
-     had the public key of another would get its certificates, and end them.
+     had the public key of another would get its certificates, and end them. It measures the numbers before it tests them: they are of whoever sends the key.
 10. **A key that was compromised gets no certificate again**, by *Certify* nor by *Re-certify*, with a new request or with a copy of its certificate. It counts if
     it was revoked so:
     - in a private key object of it, whoever has it: they had the key;
@@ -76,6 +77,7 @@ A link is the word of a client. So is a certificate that it registers. And an ob
 
 14. **`CameAs`, an attribute of `KMIPKit`, says of a symmetric key that a client brought whether it came in the clear, wrapped or as the backend keeps it.** The server writes it, and nobody else. Whoever brought it in the clear knows
     it, and may open what it wraps. A ceremony needs such keys, so they can be trusted: it is for whoever trusts them to know.
+    - **It says how it came the last time.** A key that came in the clear, left and was brought again says `Wrapped` or `AsKept`. So `Clear` is a reason not to trust a key, and the other two are none to trust it.
 
 ## *Always Sensitive* and *Never Extractable*
 
@@ -88,5 +90,6 @@ when the server made the key ([0110](0110-contract-0-5-and-keys-that-leave-wrapp
 
 - **A pair that is made here never takes keys out, not even after its private key was moved to another place and destroyed here.** The pair is made there, and its public key brought.
 - Each object with a key that is written, each private key that opens and each certificate has a row of a table read more, by its key. No operation of KMIP searches the objects of other clients.
+- **A batch that is undone puts its objects back, and not what was remembered of them.** A key that was revoked as compromised in it gets no certificate again. It is the side to err on.
 - **What is not remembered**: that a certificate from before the marks was signed here, for nothing tells it from a copy; and of a key that was destroyed before them, anything. No version was published with them.
 - `key_facts` only grows: a row for each pair, for each certificate that was revoked and for each base that derives.

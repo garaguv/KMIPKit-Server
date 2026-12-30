@@ -211,6 +211,7 @@ static const uint8_t ACTIVE[16] = {0x42, 0x00, 0x8D, 0x05, 0, 0, 0, 4, 0, 0, 0, 
             facts.header = &HEADER;                                                                \
             facts.check_method = KMIPKIT_CHECK_CMAC;                                               \
             facts.check_value = give("kcv");                                                       \
+            facts.fingerprint = give("sixteen bytes...");                                          \
         }                                                                                          \
         then;                                                                                      \
     } while (0)

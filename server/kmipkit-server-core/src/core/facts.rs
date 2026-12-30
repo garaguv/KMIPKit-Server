@@ -10,6 +10,7 @@
 //!
 //! [`Transaction::insert_object`]: crate::store::Transaction::insert_object
 
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use kmipkit::protocol::attributes::Attribute as Given;
@@ -129,8 +130,12 @@ impl Core {
     ) -> Result<(), Refusal> {
         let mark = match attributes::public_key_mark(kept) {
             Some(mark) => Some(mark.clone()),
-            // The backend did not say it when the server started.
-            None => self.mark(call.tenant, &object.id).unwrap_or_default(),
+            // The backend did not say it when they were given. Not before all the public ones
+            // have theirs: this one would be taken for a key that nobody trusted the half of.
+            None if self.marked.load(Ordering::SeqCst) => {
+                self.mark(call.tenant, &object.id).unwrap_or_default()
+            }
+            None => None,
         };
         let half = match &mark {
             Some(mark) => self.fact(call, mark)?.half,
@@ -146,17 +151,16 @@ impl Core {
         }
     }
 
-    /// Gives its mark to each key and certificate that has none, before the server attends: those
-    /// of a catalogue from before there was one. What is not marked now is asked again when it
-    /// is used, and until then opens nothing.
-    pub(super) fn mark_all(&self) {
-        let tenants = match self.store.tenants() {
-            Ok(tenants) => tenants,
-            Err(error) => {
-                log::error!("the keys that have no mark were not looked for: {error}");
-                return;
-            }
-        };
+    /// Gives its mark to each key and certificate that has none, before the server attends
+    /// ([`look_whether_restored`](Core::look_whether_restored)): those of a catalogue from before there was one. What is
+    /// not marked now, because its backend does not say it, is asked again when it is used, and until then opens
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// The catalogue failed, and there may be keys with no mark that nobody knows of.
+    pub(super) fn mark_all(&self) -> Result<(), StoreError> {
+        let tenants = self.store.tenants()?;
         let (mut marked, mut left) = (0_u64, 0_u64);
         let tenants = tenants.iter().filter(|tenant| tenant.closed.is_none());
         // The public ones first: of a key that has both halves here, one of them trusted, what
@@ -167,14 +171,14 @@ impl Core {
             ObjectType::PrivateKey,
         ];
         for (tenant, kind) in tenants.flat_map(|tenant| kinds.map(|kind| (tenant, kind))) {
+            // A backend that is down says nothing of any: they are asked for when they are used.
+            if kind == ObjectType::PrivateKey && self.gate.is_down() {
+                continue;
+            }
             let mut after: Option<ObjectId> = None;
             loop {
                 let after_it = after.as_ref();
-                let page = (self.store).with_no_hash(&tenant.name, kind, after_it, PAGE);
-                let page = page.unwrap_or_else(|error| {
-                    log::error!("the keys that have no mark were not looked for: {error}");
-                    Vec::new()
-                });
+                let page = (self.store).with_no_hash(&tenant.name, kind, after_it, PAGE)?;
                 let Some(last) = page.last() else {
                     break;
                 };
@@ -182,7 +186,9 @@ impl Core {
                 for id in &page {
                     match self.mark(&tenant.name, id) {
                         Ok(Some(_)) => marked += 1,
-                        _ => left += 1,
+                        // It is on the other side, or somebody took it away.
+                        Ok(None) | Err(StoreError::OtherHalf | StoreError::NotFound) => left += 1,
+                        Err(error) => return Err(error),
                     }
                 }
             }
@@ -193,6 +199,7 @@ impl Core {
                  is not known, and a private key among them opens nothing"
             );
         }
+        Ok(())
     }
 
     /// Gives an object the mark of its key, and what goes with it: from the catalogue, or from the

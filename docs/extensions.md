@@ -63,6 +63,6 @@ not give another attribute with that identification. Each has one value.
   permission `trust`. In a request that makes an object it is refused. The server
   gives it by itself to some keys that it makes
   ([which](objects.md#which-keys-wrap)).
-- `CameAs` is the server's, and no client says it nor changes it. **Look at it before you trust a key**: whoever brought it in the clear knows it, and may
+- `CameAs` is the server's, and no client says it nor changes it. **Look at it before you trust a key, and do not trust one for what it says**: `Wrapped` and `AsKept` are how it came the last time, and it may have been in the clear before. As for `Clear`: whoever brought it in the clear knows it, and may
   open what it wraps; so may who had the key that wrapped it. A key that this server made has none.
 - *Locate* finds objects by any of them.

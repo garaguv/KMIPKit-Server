@@ -76,9 +76,15 @@ calculation is *Encrypt*, a MAC or a check value, by another name. So most of th
     - **A base derives for one thing, the first that it is asked for**: the type of the new object, its algorithm, its *Cryptographic Usage Mask*, its key block, and whether it leaves and is *Sensitive*. Not for each data, because other data gives bytes in common: a block of
       *ENCRYPT* is that of any data that has it, the first bytes of a longer key are those of a shorter one, and what SP 800-108 gives first is an *HMAC* of other data. Whoever needs two kinds of keys has two bases, or HKDF.
     - **With *HKDF* it is for each *Salt* and *Derivation Data*, and with *PBKDF2* for each *Salt* and *Iteration Count***. What they give comes of no other method.
-    - **It is of the bytes of the base, and not of its object**: a key that left in a key block and came back, or a secret that is shared again, is the same base. It is known by what the secret was made of, by its *Digest* or by its check
-      value. The *Digest* of a secret that a client brought is compared with those of that client alone: it may be a password, and nobody has to find out that another has it. It is written in `key_facts` ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)), with a hash and neither the data nor the object, and it stays.
-    - Two parties in one tenant that derive the same key ask for the same: *Encrypt* and *Decrypt* both, for one, and not one each.
+    - **It is of the bytes of the base, and not of its object**: a key that left in a key block and came back, or a secret that is shared again, is the same base. It is known by what the secret was made of or by the `fingerprint` that its backend gives of its
+      bytes, which is long, and which no attribute shows. A secret that a client brought is compared with those of that client alone: it may be a password, and nobody has to find out that another has it. It is written in `key_facts` ([0118](0118-what-is-held-of-keys-and-certificates-that-went-out.md)), with a hash and neither the data nor the object, and it stays.
+    - **A backend that gives no fingerprint** leaves the *Digest*, or else the check value of a key block, which has three to five bytes. Two bases of a tenant that share it are taken for one, and what the second would derive for something
+      else is refused, whoever they are of. It is the side to err on: the other would be one key with two uses. A plugin that derives gives a fingerprint, and the software one does.
+    - The salt of HKDF is what HMAC takes: one that is longer than a block of the hash is its hash, and zeros at its end are nothing.
+    - What two keys agree on is for one thing, and each party says of its own whether it leaves and is *Sensitive*. What they derive from it is for one thing by all of it: they ask for the same, *Encrypt* and *Decrypt* both, for
+      one, and *Sensitive* if one of them needs it.
+    - **It does not hold for who may take a key as the backend keeps it** (`wrapped_keys`, `as_kept`). A base with no *KeyUsage* comes back so as a key for what that client says, for nothing in it says what it was. It is what that permission is, and
+      why nobody has it by default. A base with a *KeyUsage* comes back with it.
     - **Nothing that is derived derives another key**, but by the methods of payments and from what two keys agree on, whose mask is *Derive Key* alone.
     - A method of payments has one usage: `B0` gives `B1`, and `E0` to `E6` give the same. Their base has a key block, or it is
       refused.

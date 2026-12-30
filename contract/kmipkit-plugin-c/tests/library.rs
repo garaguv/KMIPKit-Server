@@ -108,6 +108,7 @@ fn facts_all() -> KeyFacts {
     facts.wrappable = true;
     facts.header = Some(header());
     facts.check_value = Some(CheckValue::new(CheckMethod::Cmac, b"kcv"));
+    facts.fingerprint = Some(b"sixteen bytes...".to_vec());
     facts
 }
 

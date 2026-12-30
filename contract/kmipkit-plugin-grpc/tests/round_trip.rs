@@ -131,6 +131,7 @@ fn facts() -> KeyFacts {
     facts.wrappable = true;
     facts.header = Some(header());
     facts.check_value = Some(CheckValue::new(CheckMethod::Cmac, [1, 2, 3]));
+    facts.fingerprint = Some(vec![7; 16]);
     facts
 }
 

@@ -791,7 +791,8 @@ Create
   one.
 - It is refused for a key that does something besides wrapping, and for a public key whose private one is or was in
   this server, whoever had it.
-- **Look at `CameAs` before you trust a symmetric key.** Whoever brought it in the clear knows it, and may open what it wraps.
+- **Look at `CameAs` before you trust a symmetric key.** Whoever brought it in the clear knows it, and may open what it wraps. `Wrapped` and `AsKept` do not mean that nobody knows it: they say how it came the last time, and it may have
+  been in the clear before.
 
 > [!WARNING]
 > **Once a public key is trusted, its private one never comes into this tenant**, neither if the trust is taken away nor if the public key is destroyed: *Permission Denied*. Trust the keys of other

@@ -265,6 +265,7 @@ of_the_header! {
         header: *const kmipkit_key_block_header,
         check_method: u32,
         check_value: kmipkit_bytes,
+        fingerprint: kmipkit_bytes,
     }
     struct kmipkit_state_change {
         size: usize,
@@ -950,6 +951,8 @@ unsafe fn read_facts(given: *const kmipkit_facts) -> Read<KeyFacts> {
         let method = one_of(&CHECKS, given.check_method, "check_method")?;
         facts.check_value = Some(CheckValue::new(method, needed(value, "check_value")?));
     }
+    // SAFETY: as above.
+    facts.fingerprint = unsafe { read_bytes(given.fingerprint, ROOM_BYTES, "fingerprint") }?;
     Ok(facts)
 }
 

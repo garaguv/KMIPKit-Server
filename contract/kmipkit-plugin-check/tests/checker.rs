@@ -646,6 +646,17 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         21,
         "whose public half is that of another key, succeeded",
     ),
+    (
+        Fault::FingerprintsTheObject,
+        21,
+        "has another fingerprint than it had",
+    ),
+    (
+        Fault::FingerprintsAllAlike,
+        21,
+        "and tells it from any other",
+    ),
+    (Fault::ShortFingerprint, 21, "has 16 bytes or more"),
     (Fault::IgnoresWhichMac, 13, "gives another MAC"),
     (Fault::LacksADeclaredMac, 13, "which is declared, failed"),
     (

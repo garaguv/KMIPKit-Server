@@ -1959,7 +1959,8 @@ fn remember(
         let revoked = match object.object_type.known() {
             _ if had.revoked => true,
             Some(ObjectType::PublicKey) => said.revoked && owner_has(ObjectType::PrivateKey, None)?,
-            Some(ObjectType::PrivateKey) if is_new && !said.revoked => {
+            // Whichever came first, and also of what is in the place of another object.
+            Some(ObjectType::PrivateKey) if !said.revoked => {
                 let states = [State::Compromised, State::DestroyedCompromised];
                 let states = states.map(|state| i64::from(Enumerated::from(state).value()));
                 owner_has(ObjectType::PublicKey, Some(&states))?

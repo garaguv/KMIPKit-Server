@@ -239,6 +239,13 @@ impl SoftwareBackend {
     ) -> Result<KeyFacts, BackendError> {
         let clear = is_given_clear(header.as_ref());
         let mut facts = KeyFacts::new(spec, extractable && clear);
+        if matches!(facts.spec.class, KeyClass::Symmetric | KeyClass::SecretData) {
+            let mut bytes = Zeroizing::new(material.to_vec());
+            key_block::with_parity(&facts.spec, &mut bytes);
+            // Not the Digest that an object says, which the server shows.
+            let of = Zeroizing::new([&b"the fingerprint of a key"[..], &bytes[..]].concat());
+            facts.fingerprint = Some(openssl::sha::sha256(&of).to_vec());
+        }
         let exportable = header.as_ref().is_none_or(KeyBlockHeader::is_exportable);
         let is_private = facts.spec.class == KeyClass::Private;
         facts.wrappable = extractable && exportable && (is_wrapped(&facts.spec) || is_private);

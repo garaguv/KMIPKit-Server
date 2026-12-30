@@ -484,6 +484,19 @@ pub struct KeyFacts {
     /// The check value of the key, if the backend gives it: a few bytes by which two
     /// people see that they have the same key. Since 0.5.
     pub check_value: Option<CheckValue>,
+    /// What tells the bytes of this key from those of any other: **the same for two keys that have
+    /// the same bytes**, and another if they differ. 16 bytes or more. Since 0.5.
+    ///
+    /// It is of the bytes alone: not of the object, the header, the algorithm nor the moment, nor of a key of
+    /// the backend that changes. The bits of parity of DES do not count. A digest does,
+    /// or a MAC under a key that is always the same; **a check value does not**, because two keys share one
+    /// of three bytes.
+    ///
+    /// The server asks for it to see that two objects are the same key, so that one does not
+    /// undo what the other keeps, and **shows it to nobody**. A backend that cannot say it leaves it empty: then the server
+    /// has the [`digests`](KeyFacts::digests), or else the check value, and takes for one two keys that share
+    /// it.
+    pub fingerprint: Option<Vec<u8>>,
 }
 
 impl KeyFacts {
@@ -501,6 +514,7 @@ impl KeyFacts {
             wrappable: false,
             header: None,
             check_value: None,
+            fingerprint: None,
         }
     }
 

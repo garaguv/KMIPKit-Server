@@ -1182,6 +1182,8 @@ released yet.
   - A private key that comes wrapped is one whole key, on a curve that is on. A public key of Ed25519 of small order is refused.
   - `CameAs`, a new attribute, says how a symmetric key that a client brought came.
   - A base derives for one thing, and what is derived derives nothing (decision 0115).
+  - Contract 0.5 has `fingerprint` in the facts of a key, by which the server knows that two objects have the same bytes. No attribute shows it.
+  - The numbers of a private key that comes wrapped are measured before they are checked.
   - A key that is *Deactivated* or *Compromised*, or past its *Protect Stop Date*, leaves wrapped only for a client that has that state in `process_with_keys`.
     Its key block says what it may do now, and no more.
   - *Re-certify* with no certificate request is for a certificate that the server signed, whose private key the client has. A key that was compromised gets no

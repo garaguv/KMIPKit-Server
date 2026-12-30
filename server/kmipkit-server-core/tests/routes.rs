@@ -5,7 +5,8 @@ use kmipkit::protocol::attributes::{CryptographicParameters, Link};
 use kmipkit::protocol::objects::{KeyBlock, KeyInformation, KeyWrappingData};
 use kmipkit::protocol::operations::{
     DecapsulateRequest, DecapsulateResponse, DecryptRequest, DecryptResponse, DerivationParameters,
-    DeriveKeyRequest, DeriveKeyResponse, KeyWrappingSpecification,
+    DeriveKeyRequest, DeriveKeyResponse, KeyWrappingSpecification, RegisterRequest,
+    RegisterResponse,
 };
 use kmipkit::spec::{
     BlockCipherMode, DerivationMethod, EncodingOption, HashingAlgorithm, LinkType, PaddingMethod,
@@ -15,9 +16,12 @@ use openssl::bn::BigNum;
 use openssl::cipher::Cipher;
 use openssl::cipher_ctx::{CipherCtx, CipherCtxFlags};
 use openssl::ec::{EcGroup, EcKey};
+use openssl::hash::MessageDigest;
 use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private};
 use openssl::rsa::Rsa;
+
+use kmipkit_server_core::extensions::DUKPT_INITIAL_KEY;
 
 mod lab;
 use lab::asks::{kem_key, kem_public};
@@ -921,4 +925,329 @@ fn a_secret_that_is_agreed_again_is_the_same_base() {
             assert_eq!(made, Err(DENIED));
         }
     }
+}
+
+const DATA_KEY: Made = Made(
+    ObjectType::SymmetricKey,
+    CryptographicAlgorithm::Aes,
+    Usage::ENCRYPT,
+    None,
+);
+const MAC_KEY: Made = Made(
+    ObjectType::SymmetricKey,
+    CryptographicAlgorithm::Aes,
+    Usage::MAC_GENERATE,
+    None,
+);
+
+/// HMAC takes a key that is longer than its block by its hash, and ends a short one with zeros.
+#[test]
+fn a_salt_of_hkdf_is_the_one_that_the_hash_takes() {
+    let hashes = [
+        (HashingAlgorithm::Sha256, MessageDigest::sha256(), 64),
+        (HashingAlgorithm::Sha512, MessageDigest::sha512(), 128),
+    ];
+    for (hash, digest, block) in hashes {
+        let lab = Lab::software();
+        let with = |salt: Option<Vec<u8>>| {
+            let parameters = CryptographicParameters::new().hashing_algorithm(hash);
+            let with = DerivationParameters {
+                cryptographic_parameters: Some(parameters),
+                derivation_data: vec![b"info".to_vec().into()],
+                salt,
+                ..DerivationParameters::default()
+            };
+            (DerivationMethod::Hkdf, with)
+        };
+        let whole = vec![0x41; block];
+        let long = vec![0x41; block + 1];
+        let hashed = openssl::hash::hash(digest, &long).unwrap().to_vec();
+        for (one, same) in [
+            (Some(long), Some(hashed)),
+            (None, Some(vec![0; 7])),
+            (Some(whole.clone()), Some(whole)),
+        ] {
+            let base = made_with(&lab, 256, Usage::DERIVE_KEY, vec![]).unwrap();
+            derives(&lab, &base, &with(one), DATA_KEY, 256).unwrap();
+            let other = derives(&lab, &base, &with(same.clone()), MAC_KEY, 256);
+            assert_eq!(other, Err(DENIED), "{hash:?} {same:?}");
+            // Of another salt it is another key.
+            let other = derives(&lab, &base, &with(Some(vec![1; 8])), MAC_KEY, 256);
+            assert!(other.is_ok(), "{other:?}");
+        }
+    }
+}
+
+fn check_value_of_des(key: &[u8; 16]) -> [u8; 3] {
+    let whole = [&key[..], &key[..8]].concat();
+    let sum = openssl::symm::encrypt(openssl::symm::Cipher::des_ede3_ecb(), &whole, None, &[0; 8])
+        .unwrap();
+    [sum[0], sum[1], sum[2]]
+}
+
+/// Two keys of 3DES with one check value: there are some among a few thousand.
+fn with_one_check_value() -> [[u8; 16]; 2] {
+    let mut seen = std::collections::HashMap::new();
+    for number in 0_u64.. {
+        let mut key = [0x5A; 16];
+        for (at, byte) in key[..8].iter_mut().enumerate() {
+            let bits = (number >> (7 * at)) as u8 & 0x7F;
+            *byte = bits << 1 | u8::from(bits.count_ones().is_multiple_of(2));
+        }
+        key[8..].fill(0x5B);
+        if let Some(other) = seen.insert(check_value_of_des(&key), key) {
+            return [other, key];
+        }
+    }
+    unreachable!()
+}
+
+fn of_des(bytes: &[u8]) -> ManagedObject {
+    let block = KeyBlock::new(KeyFormatType::Raw, bytes.to_vec())
+        .cryptographic_algorithm(CryptographicAlgorithm::TripleDes)
+        .cryptographic_length(112);
+    ManagedObject::SymmetricKey(block)
+}
+
+fn registers(lab: &Lab, client: &str, object: &ManagedObject, own: Vec<Attribute>) -> String {
+    let request = RegisterRequest {
+        object_type: object.object_type().into(),
+        attributes: own,
+        object: object.clone(),
+        protection_storage_masks: None,
+    };
+    let item = RequestBatchItem::new(Operation::Register, request.encode(V).unwrap());
+    let made = RegisterResponse::decode(&lab.one(client, V, item).unwrap(), V).unwrap();
+    match made.unique_identifier {
+        Identifier::Id(id) => id,
+        other => panic!("not an identifier: {other:?}"),
+    }
+}
+
+/// The initial key of a terminal, of a base of this client.
+fn of_a_terminal(lab: &Lab, client: &str, base: &str, uses: Usage) -> Answer<String> {
+    let serial = [0xFF, 0xFF, 0x98, 0x76, 0x54, 0x32, 0x10, 0xE0, 0, 0];
+    let request = DeriveKeyRequest {
+        object_type: ObjectType::SymmetricKey.into(),
+        unique_identifiers: vec![Identifier::Id(base.to_owned())],
+        derivation_method: kmipkit::protocol::Enumerated::from_value(DUKPT_INITIAL_KEY),
+        derivation_parameters: DerivationParameters {
+            derivation_data: vec![serial.to_vec().into()],
+            ..DerivationParameters::default()
+        },
+        attributes: vec![
+            Attribute::CryptographicLength(112),
+            Attribute::CryptographicAlgorithm(CryptographicAlgorithm::TripleDes.into()),
+            come(),
+            mask(uses),
+        ],
+    };
+    let item = RequestBatchItem::new(Operation::DeriveKey, request.encode(V).unwrap());
+    derived_id(&lab.one(client, V, item)?)
+}
+
+/// This key, sent by somebody in a key block, as those of payments are.
+fn sent_in_a_block(lab: &Lab, client: &str, key: &[u8]) -> String {
+    let there = Lab::software();
+    let kek = |lab: &Lab, client| registers(lab, client, &aes(7), vec![mask(wraps()), come()]);
+    let (sender, receiver) = (kek(&there, "lab"), kek(lab, client));
+    trust(&there, &sender).unwrap();
+    let own = vec![
+        mask(Usage::DERIVE_KEY),
+        come(),
+        text("KeyUsage", "B0"),
+        text("ModeOfUse", "X"),
+        text("Exportability", "E"),
+    ];
+    let base = registers(&there, "lab", &of_des(key), own);
+    let mut block = there.wrapped(&base, wrapped_with(&sender)).unwrap();
+    if let ManagedObject::SymmetricKey(block) = &mut block {
+        let data = block.key_wrapping_data.as_mut().unwrap();
+        let with = data.encryption_key_information.as_mut().unwrap();
+        with.unique_identifier = Identifier::Id(receiver);
+    }
+    registers(lab, client, &block, vec![mask(Usage::DERIVE_KEY), come()])
+}
+
+/// A check value has three bytes: two keys that share one are two bases, and one key that two
+/// clients have is one.
+#[test]
+fn a_base_is_its_bytes_and_not_its_check_value() {
+    let agrees = Usage::DERIVE_KEY | Usage::KEY_AGREEMENT;
+    let [one, other] = with_one_check_value();
+    let lab = Lab::software();
+    let theirs = sent_in_a_block(&lab, "other", &other);
+    let own = sent_in_a_block(&lab, "lab", &one);
+    of_a_terminal(&lab, "other", &theirs, Usage::DERIVE_KEY).unwrap();
+    let made = of_a_terminal(&lab, "lab", &own, agrees);
+    assert!(made.is_ok(), "{made:?}");
+    // The same bytes are one base, whoever has them.
+    let same = sent_in_a_block(&lab, "other", &one);
+    let made = of_a_terminal(&lab, "other", &same, Usage::DERIVE_KEY);
+    assert_eq!(made, Err(DENIED));
+}
+
+/// In the clear and in a key block, it is one base.
+#[test]
+fn a_base_is_the_same_in_the_clear_and_from_a_key_block() {
+    let lab = Lab::software();
+    let own = vec![
+        mask(Usage::DERIVE_KEY),
+        come(),
+        text("KeyUsage", "B3"),
+        text("ModeOfUse", "X"),
+        text("Exportability", "E"),
+    ];
+    let one = lab.register(V, &aes(3), own).unwrap();
+    let of = |uses, block| {
+        let (kind, algorithm) = (ObjectType::SymmetricKey, CryptographicAlgorithm::Aes);
+        Made(kind, algorithm, uses, Some(block))
+    };
+    let data: Vec<u8> = (1..=32).collect();
+    let encrypts = &methods(&data)[0];
+    derives(&lab, &one, encrypts, of(Usage::ENCRYPT, ("D0", "E")), 256).unwrap();
+    let block = lab.wrapped(&one, wrapped_with(&kek(&lab))).unwrap();
+    let again = lab.register(V, &block, vec![mask(Usage::DERIVE_KEY), come()]);
+    let made = of(Usage::MAC_GENERATE, ("M6", "G"));
+    let made = derives(&lab, &again.unwrap(), encrypts, made, 256);
+    assert_eq!(made, Err(DENIED));
+}
+
+/// A private key of RSA of 2048 bits, one of whose primes has this many: no key.
+fn with_a_long_prime(bits: i32) -> Vec<u8> {
+    let own = kem_key().rsa().unwrap();
+    let small = |number| BigNum::from_u32(number).unwrap();
+    let mut long = BigNum::new().unwrap();
+    // With no small factor, which would be seen at once.
+    let has_one = |long: &BigNum| {
+        (3..20_000)
+            .step_by(2)
+            .any(|by| long.mod_word(by).unwrap() == 0)
+    };
+    while long.num_bits() != bits || has_one(&long) {
+        let any = openssl::bn::MsbOption::ONE;
+        long.rand(bits, any, true).unwrap();
+    }
+    let (n, e) = (own.n().to_owned().unwrap(), own.e().to_owned().unwrap());
+    let (d, q) = (small(3), small(7));
+    let key = Rsa::from_private_components(n, e, d, long, q, small(3), small(3), small(3));
+    let key = PKey::from_rsa(key.unwrap()).unwrap();
+    key.private_key_to_pkcs8().unwrap()
+}
+
+/// What costs is not begun with a number that is no part of the key: to refuse it takes some
+/// milliseconds, and to test it took most of a minute.
+#[test]
+fn a_wrapped_private_key_is_measured_before_it_is_checked() {
+    let lab = Lab::software();
+    for bits in [40_000, 80_000] {
+        let key = with_a_long_prime(bits);
+        let begun = Instant::now();
+        let made = comes(&lab, &key, RSA.0, RSA.1, Usage::SIGN);
+        assert!(made.is_err(), "{made:?}");
+        let took = begun.elapsed();
+        assert!(took < Duration::from_secs(12), "{bits} bits: {took:?}");
+    }
+}
+
+/// The keys of a catalogue from before the marks have them before anything is attended, however the
+/// server comes to attend: at once, when the catalogue answers, or when a copy is accepted.
+#[test]
+fn the_marks_are_there_before_anything_is_attended() {
+    for way in ["at once", "the catalogue was away", "a copy was accepted"] {
+        let mut lab = Lab::software();
+        let public = kem_public(&lab, vec![]);
+        trust(&lab, &public).unwrap();
+        let key = sensitive_key(&lab);
+        let left = wrapped_bytes(&lab.wrapped(&key, under(&public, oaep())).unwrap());
+        // Nothing refused the private half then.
+        lab.texts("UPDATE key_facts SET half = 1 RETURNING hash");
+        let own = vec![all_uses(), come()];
+        let private = lab.register(V, &private_half(), own).unwrap();
+        lab.texts("DELETE FROM attributes WHERE name = 'y:Public Key Hash' RETURNING name");
+        lab.texts("DELETE FROM key_facts RETURNING hash");
+        match way {
+            "at once" => lab.restart(),
+            "the catalogue was away" => lab.restart_with_the_catalogue_away(),
+            _ => {
+                let copy = lab.catalogue.copy();
+                lab.catalogue.restore(&copy);
+                lab.restart();
+                assert!(lab.core.held().is_some());
+                lab.core.compare(&|| false, &mut |_| ()).unwrap();
+                lab.core.accept_restored().unwrap();
+                assert_eq!(lab.core.held(), None);
+            }
+        }
+        let opened = decrypts(&lab, &private, &left).map(drop);
+        assert_eq!(opened, Err(DENIED), "{way}");
+    }
+}
+
+/// A public key that its owner revoked as compromised, before or after the private one came.
+#[test]
+fn a_compromised_public_key_counts_whichever_half_came_first() {
+    let compromise = Some(RevocationReasonCode::KeyCompromise);
+    for way in [
+        "registered",
+        "imported over another",
+        "from before the marks",
+    ] {
+        let (mut lab, _) = certifying(Lab::software(), false);
+        let key = a_key();
+        let der = key.public_key_to_der().unwrap();
+        let own = vec![mask(Usage::VERIFY), come()];
+        let public = lab.register(V, &public_block(der, EC), own).unwrap();
+        let private = private_block(key.private_key_to_pkcs8().unwrap(), EC);
+        lab.revoke(V, &public, compromise, Some(now())).unwrap();
+        let signs = || vec![mask(Usage::SIGN)];
+        if way == "imported over another" {
+            let encrypts = vec![mask(Usage::ENCRYPT)];
+            let there = lab.register(V, &aes(9), encrypts).unwrap();
+            let import = importing(&there, &private, signs(), Some(true));
+            lab.import(V, &import).unwrap();
+        } else {
+            lab.register(V, &private, signs()).unwrap();
+        }
+        if way == "from before the marks" {
+            lab.texts("DELETE FROM attributes WHERE name = 'y:Public Key Hash' RETURNING name");
+            lab.texts("DELETE FROM key_facts RETURNING hash");
+            lab.restart();
+        }
+        let request = a_request(&key, &a_name(&[("CN", "app")]), vec![]);
+        let asked = of_request(request.to_der().unwrap(), vec![]);
+        assert_eq!(lab.certify(&asked).map(drop), Err(DENIED), "{way}");
+    }
+}
+
+/// Each party says of its own secret whether it is *Sensitive*: what it is for is one.
+#[test]
+fn the_two_that_agree_may_keep_their_secret_in_another_way() {
+    let lab = Lab::software();
+    let pair = |more: Vec<Attribute>| {
+        let own = [vec![come()], more].concat();
+        let (private, public) = a_pair(&lab, "lab", false, Usage::DERIVE_KEY, own);
+        let der = public_of(&lab, "lab", &public).public_key_to_der().unwrap();
+        let own = vec![mask(Usage::DERIVE_KEY), come()];
+        (
+            private,
+            lab.register(V, &public_block(der, EC), own).unwrap(),
+        )
+    };
+    let (one, other) = (pair(vec![]), pair(vec![Attribute::Sensitive(true)]));
+    let agree = |private: &str, public: &str| {
+        let made = lab.one("lab", V, agree_item(private, public));
+        derived_id(&made?)
+    };
+    let first = agree(&one.0, &other.1).unwrap();
+    let second = agree(&other.0, &one.1).unwrap();
+    let is_sensitive = Attribute::Sensitive(true);
+    assert!(!lab.attributes(V, &first).contains(&is_sensitive));
+    assert!(lab.attributes(V, &second).contains(&is_sensitive));
+    // And of what comes of it there is one use, by either.
+    let hkdf = methods(b"info").into_iter();
+    let hkdf = hkdf.filter(|(method, _)| *method == DerivationMethod::Hkdf);
+    let hkdf = hkdf.collect::<Vec<_>>().remove(0);
+    derives(&lab, &first, &hkdf, DATA_KEY, 256).unwrap();
+    assert_eq!(derives(&lab, &second, &hkdf, MAC_KEY, 256), Err(DENIED));
 }

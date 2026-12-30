@@ -612,6 +612,7 @@ impl Carried for KeyFacts {
             wrappable: self.wrappable.then_some(true),
             header: self.header.map(KeyBlockHeader::write).transpose()?,
             check_value: self.check_value.map(CheckValue::write).transpose()?,
+            fingerprint: self.fingerprint,
         })
     }
     fn read(message: proto::KeyFacts) -> Result<Self> {
@@ -627,6 +628,7 @@ impl Carried for KeyFacts {
         facts.wrappable = message.wrappable.unwrap_or(false);
         facts.header = message.header.map(KeyBlockHeader::read).transpose()?;
         facts.check_value = message.check_value.map(CheckValue::read).transpose()?;
+        facts.fingerprint = message.fingerprint;
         Ok(facts)
     }
 }

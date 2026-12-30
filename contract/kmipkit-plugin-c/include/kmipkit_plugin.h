@@ -631,6 +631,11 @@ struct kmipkit_facts {
     /* Its check value, and how it was made: KMIPKIT_CHECK_. 0: you give none. */
     uint32_t check_method;
     kmipkit_bytes check_value;
+    /* What tells the bytes of this key from those of any other: the same for two keys
+     * with the same bytes, but for the parity of DES, whatever their objects, their headers and
+     * the moment. 16 bytes or more: a digest, or a MAC under a key that never changes, and never a check
+     * value. The server shows it to nobody. Null: you cannot say it. */
+    kmipkit_bytes fingerprint;
 };
 
 enum {

@@ -77,6 +77,7 @@ use kmipkit_plugin::{
     Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
     Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, checked, is_the_way,
 };
+use openssl::bn::{BigNum, BigNumContext};
 use openssl::cipher as ossl_cipher;
 use openssl::cipher_ctx::{CipherCtx, CipherCtxFlags};
 use openssl::ec::{EcGroup, EcKey};
@@ -378,6 +379,12 @@ pub enum Fault {
     KeepsWhatIsNoKey,
     /// A private key that comes wrapped, and whose public half is that of another, is kept (21).
     KeepsHalfOfAnother,
+    /// The fingerprint of a key is another for each object that has it (21).
+    FingerprintsTheObject,
+    /// It is one for all the keys (21).
+    FingerprintsAllAlike,
+    /// It is as short as a check value (21).
+    ShortFingerprint,
     /// The same base and the same data give another key each time (22).
     DerivesAtRandom,
     /// A mode of SP 800-108 is declared with a CMAC, and has none (22).
@@ -413,7 +420,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 114] = [
+    pub const ALL: [Fault; 117] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -520,6 +527,9 @@ impl Fault {
         Fault::LacksADeclaredMac,
         Fault::IgnoresTheTagLength,
         Fault::VerifiesAShorterMac,
+        Fault::FingerprintsTheObject,
+        Fault::FingerprintsAllAlike,
+        Fault::ShortFingerprint,
         Fault::DerivesAtRandom,
         Fault::LacksADeclaredFunction,
         Fault::DerivesAnother,
@@ -1242,7 +1252,16 @@ fn is_whole(pkcs8: &[u8]) -> bool {
     let checked = || {
         let key = PKey::private_key_from_pkcs8(pkcs8)?;
         match key.id() {
-            Id::RSA => key.rsa()?.check_key(),
+            Id::RSA => {
+                // Before the primes are tested, which is what costs.
+                let rsa = key.rsa()?;
+                let (Some(p), Some(q)) = (rsa.p(), rsa.q()) else {
+                    return Ok(false);
+                };
+                let (mut ctx, mut product) = (BigNumContext::new()?, BigNum::new()?);
+                product.checked_mul(p, q, &mut ctx)?;
+                Ok(product == *rsa.n() && rsa.check_key()?)
+            }
             Id::EC => key.ec_key()?.check_key().map(|()| true),
             _ => Ok(true),
         }
@@ -1718,6 +1737,25 @@ impl FakeBackend {
             let zeros = openssl::symm::encrypt(Cipher::des_ede3(), &whole, None, &[0; 8]);
             let value = zeros.ok();
             facts.check_value = value.map(|sum| CheckValue::new(CheckMethod::Zeros, &sum[..3]));
+        }
+        if matches!(key.spec.class, KeyClass::Symmetric | KeyClass::SecretData) {
+            let mut bytes = key.material.to_vec();
+            if des {
+                bytes.iter_mut().for_each(|byte| *byte &= 0xFE);
+            }
+            if self.has(Fault::FingerprintsTheObject) {
+                bytes.extend(key.id.0.as_bytes());
+            }
+            if self.has(Fault::FingerprintsAllAlike) {
+                bytes.clear();
+            }
+            let sum = hash(MessageDigest::sha256(), &bytes).ok();
+            let most = if self.has(Fault::ShortFingerprint) {
+                5
+            } else {
+                32
+            };
+            facts.fingerprint = sum.map(|sum| sum[..most].to_vec());
         }
         let hmac = key.spec.algorithm == Some(CryptographicAlgorithm::HmacSha256.into());
         if key.header.is_some() && hmac {

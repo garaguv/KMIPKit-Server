@@ -468,6 +468,8 @@ forms, and `wraps` and `unwraps` say which you have.
 - **A private key that comes is one whole key**: its public half is that of its private one, and the numbers of one of RSA go together. OpenSSL reads one that is not, and gives the public
   half that it claims: check it (`RSA_check_key`, `EC_KEY_check_key`). One that is not whole does not open, `CryptoFailure`, as what is no key; in the clear, `BadParameters`.
   **The server cannot see it**: it believes the public key of your facts, and gives certificates for it.
+  **Measure its numbers first**: whoever sends the key chooses each of them. No number of a key of RSA is longer than its modulus, and its two primes make it, which is one product; and those of DSA are of the length of its own. To test
+  whether a number of some thousand bytes is prime takes a minute, and no deadline stops OpenSSL. The same holds for the bytes of the key, before anything reads them.
 - **What the request says of the key is what the key is**, or `BadParameters`, and nothing is kept:
   its class, its `spec` if it is there, its `header` if it is there.
 - **The key that wraps**: if it is not there, `BadParameters`. `KeyNotFound` is of the key that is
@@ -698,6 +700,7 @@ Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md),
 | Keys that leave and come wrapped | `wrap_key`, `unwrap_key`, `wraps`, `unwraps` and `KeyFacts::wrappable`: [above](#keys-that-leave-and-come-wrapped) |
 | What a key block says of its key | `KeyBlockHeader`, in `CreateKey`, `ImportKey` and `KeyFacts`, and `headers` |
 | The check value of a key | `KeyFacts::check_value` |
+| What tells the bytes of a key from any others, and no attribute shows | `KeyFacts::fingerprint` |
 | The MACs of a block cipher | `cipher_macs`, and what the parameters of `mac` say: [above](#macs) |
 | A key made from another | `derive_key`, `derives` and `derives_with`: [above](#keys-that-are-derived) |
 
