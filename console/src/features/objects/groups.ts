@@ -20,7 +20,7 @@ const about: readonly [RegExp, Group][] = [
     "protection",
   ],
   [
-    /^Cryptographic|^(CertificateLength|CertificateType|DigitalSignatureAlgorithm|Digest|KeyFormatType|NISTKeyType|OpaqueDataType|QuantumSafe|RandomNumberGenerator)$/,
+    /^Cryptographic|^(CertificateLength|CertificateType|DigitalSignatureAlgorithm|Digest|KeyFormatType|KeyPartIdentifier|NISTKeyType|OpaqueDataType|QuantumSafe|RandomNumberGenerator|SplitKey.*)$/,
     "cryptography",
   ],
   [

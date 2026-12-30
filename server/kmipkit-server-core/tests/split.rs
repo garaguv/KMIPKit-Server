@@ -974,3 +974,26 @@ fn the_role_of_a_key_in_parts_goes_before_its_mask() {
     }
     lab.settled();
 }
+
+/// A key is of the same parts always, and who shares it again in others is told that, and not that a
+/// part is wrong.
+#[test]
+fn a_key_is_not_joined_again_of_other_parts() {
+    let lab = Lab::software();
+    let kek = receiver(&lab);
+    let of = |bytes: [u8; 2]| {
+        let bring = |(number, byte)| known(&lab, &kek, (number, 2), &[byte; 32]).unwrap();
+        [(1, bytes[0]), (2, bytes[1])].map(bring)
+    };
+    // 0x31 ^ 0x5A = 0x11 ^ 0x7A.
+    join(&lab, &of([0x31, 0x5A])).unwrap();
+    let other = joining(
+        &of([0x11, 0x7A]),
+        Some(vec![Attribute::ActivationDate(COME)]),
+    );
+    let item = RequestBatchItem::new(Operation::JoinSplitKey, other.encode(V).unwrap());
+    let response = lab.ask_as("lab", &batch(V, vec![item]));
+    let said = response.batch_items[0].result_message.clone().unwrap();
+    assert!(said.contains("was joined of other parts before"), "{said}");
+    lab.settled();
+}

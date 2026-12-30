@@ -865,7 +865,8 @@ To make one in a place and have it in another:
   for a MAC. With a mask of several of them, say it. The mask says all that its *ModeOfUse* does.
 - **A part does nothing else**, and is given in no other way: *Invalid Object Type*. It is *Sensitive*, and so is the key.
 - **A part is joined with the same parts always**, and they make one key. Another in the place of one, though it says the same number, is *Permission Denied*; and so is anything that was *Compromised*, a part or the key.
-- **Say its `KeyCheckValue` in *Join Split Key*, if you know it**: at least three bytes. If the parts are of two keys that somebody mixed, the answer is *Invalid Attribute Value* and nothing changes. Without it they make a third key, and are joined with no others from then on.
+- **A key is of the same parts always**: the same one in other parts is *Permission Denied*, also when the first are destroyed. To share it among others, make another key.
+- **Say its `KeyCheckValue` in *Join Split Key*, if you know it**: at least three bytes. Only as many as the backend gives are compared, which are five of AES and three of 3DES with the software plugin. If the parts are of two keys that somebody mixed, the answer is *Invalid Attribute Value* and nothing changes. Without it they make a third key, and are joined with no others from then on.
 - To destroy the parts does not destroy the key, nor the other way round.
 
 | Answer | When |
@@ -873,7 +874,7 @@ To make one in a place and have it in another:
 | *Feature Not Supported* | Another *Split Key Method*, or the *Unique Identifier* of a key that exists |
 | *Invalid Field* | A number of parts that is not from 2 to 9, another *Split Key Threshold*, or parts that are not all those of one key, each once |
 | *Non Unique Name Attribute* | *Create Split Key* with a *Name*: it would be of several objects |
-| *Permission Denied* | A part of another set, one that is not *Active*, or one that was compromised |
+| *Permission Denied* | A part of another set, a key that was joined of other parts, a part that is not *Active*, or one that was compromised |
 | *Unsupported Cryptographic Parameters* | The backend does not join keys of that algorithm or length |
 | *Operation Not Supported* | The backend joins none |
 

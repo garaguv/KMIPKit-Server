@@ -705,12 +705,14 @@ impl Core {
             |tx| {
                 may(tx)?;
                 if let Some(copy) = &*copy.borrow() {
-                    // The same bytes by other parts would have another use.
+                    // It has one use, and it is known by its parts.
                     let same = tx.made_for(call.tenant, copy, &set);
                     same.map_err(|error| match error {
                         StoreError::OtherUse => {
-                            why.replace(Some(not_of_one_set()));
-                            StoreError::Invalid("the key is of other parts".to_owned())
+                            let said = "the key that these parts make was joined of other parts \
+                                        before: a key is of the same parts always";
+                            why.replace(Some(refusal(ResultReason::PermissionDenied, said)));
+                            StoreError::Invalid(said.to_owned())
                         }
                         error => error,
                     })?;
