@@ -14,17 +14,18 @@ use kmipkit_plugin::kmipkit::protocol::attributes::{
 };
 use kmipkit_plugin::kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm,
-    KeyFormatType, Mask, ProtectionStorageMask, RecommendedCurve, RevocationReasonCode, State, Tag,
+    KeyFormatType, KeyRoleType, Mask, ProtectionStorageMask, RecommendedCurve,
+    RevocationReasonCode, State, Tag,
 };
 use kmipkit_plugin::kmipkit::ttlv::{TagId, Ttlv, Value};
 use kmipkit_plugin::{
-    AttributeChange, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue, Client,
-    Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate,
-    DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
-    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
-    LoadedLibrary, Mac, Maced, Material, Oaep, ObjectId, OptionalBlock, PluginInfo, RequestId,
-    Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
-    Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
+    AttributeChange, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue,
+    CipherMac, Client, Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted,
+    Cursor, Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind,
+    Feature, Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef,
+    KeySpec, Listing, LoadedLibrary, Mac, Maced, Material, Oaep, ObjectId, OptionalBlock,
+    PluginInfo, RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign,
+    UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{
     LARGEST, OwnedContext, ROOM, SPOKEN, WireError, agree, largest_message, proto,
@@ -223,6 +224,8 @@ fn capabilities() -> Capabilities {
     capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
     capabilities.unwraps = vec![WrapForm::AsKept];
     capabilities.headers = true;
+    let aes = CryptographicAlgorithm::Aes;
+    capabilities.cipher_macs = vec![CipherMac::cbc_mac(aes, Some(KeyRoleType::Mac97975))];
     capabilities
 }
 
@@ -777,7 +780,7 @@ fn every_value_of_every_enumeration_travels() {
         assert_eq!(message, proto::OpenReply { result });
     }
 
-    for (number, method) in (1..).zip([CheckMethod::Zeros, CheckMethod::Cmac]) {
+    for (number, method) in (1..).zip([CheckMethod::Zeros, CheckMethod::Cmac, CheckMethod::Hmac]) {
         let mut facts = bare_facts();
         facts.check_value = Some(CheckValue::new(method, []));
         let message = proto::DescribeKeyReply::new(Ok(facts.clone())).unwrap();

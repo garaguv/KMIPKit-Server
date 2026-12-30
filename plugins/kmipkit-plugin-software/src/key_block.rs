@@ -24,7 +24,7 @@ use openssl::symm::{Cipher, Crypter, Mode};
 use zeroize::Zeroizing;
 
 use crate::cipher::key_bytes;
-use crate::error;
+use crate::{error, mac};
 
 /// The one answer to a block that does not open: whatever was wrong with it.
 fn does_not_open() -> BackendError {
@@ -262,8 +262,12 @@ pub(crate) fn unwrap(
 }
 
 /// The check value of a key: with AES five bytes of the CMAC of zeros, and with 3DES
-/// three of a block of zeros, encrypted (ASC X9.24-1, annex A). `None` for another key.
+/// three of a block of zeros, encrypted (ASC X9.24-1, annex A). With a key of HMAC, three of
+/// the HMAC of nothing. `None` for another key.
 pub(crate) fn check_value(spec: &KeySpec, key: &[u8]) -> Option<CheckValue> {
+    if let Some(mac) = mac::of_nothing(spec, key) {
+        return Some(CheckValue::new(CheckMethod::Hmac, &mac[..3]));
+    }
     let version = Version::of(spec)?;
     let zeros = [0; 16];
     let zeros = &zeros[..version.block];
@@ -420,6 +424,7 @@ mod tests {
         assert_eq!((value.method, value.value.len()), (CheckMethod::Cmac, 5));
         let hmac = Some(CryptographicAlgorithm::HmacSha256.into());
         let hmac = KeySpec::new(KeyClass::Symmetric, hmac, 256);
-        assert_eq!(check_value(&hmac, &key), None);
+        let of_nothing = CheckValue::new(CheckMethod::Hmac, bytes("DCC3C8"));
+        assert_eq!(check_value(&hmac, &key), Some(of_nothing));
     }
 }

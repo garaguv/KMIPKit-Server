@@ -246,6 +246,13 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     static const kmipkit_limit limits[] = {{KMIPKIT_CALL_DECAPSULATE, 1024},
                                            {KMIPKIT_CALL_RANDOM, 4095}};
     static const uint32_t makes_iv[] = {KMIPKIT_BLOCK_CIPHER_MODE_CCM, 0x12345};
+    static const kmipkit_cipher_mac cipher_macs[] = {
+        {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES, KMIPKIT_BLOCK_CIPHER_MODE_CMAC, 0},
+        {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_3DES, KMIPKIT_BLOCK_CIPHER_MODE_CBC_MAC,
+         KMIPKIT_KEY_ROLE_TYPE_MAC97973},
+        /* No MAC, but what the test asks for with every parameter. */
+        {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES, KMIPKIT_BLOCK_CIPHER_MODE_GCM,
+         KMIPKIT_KEY_ROLE_TYPE_CVK}};
     static const uint32_t wraps[] = {KMIPKIT_WRAP_KEY_BLOCK, KMIPKIT_WRAP_RSA,
                                      KMIPKIT_WRAP_AS_KEPT};
     kmipkit_support supports[17];
@@ -288,6 +295,8 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.unwraps = wraps;
     can.unwraps_count = 3;
     can.headers = true;
+    can.cipher_macs = cipher_macs;
+    can.cipher_macs_count = 3;
     call->capabilities(call, &can);
     return KMIPKIT_OK;
 }

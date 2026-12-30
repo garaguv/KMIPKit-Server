@@ -885,3 +885,110 @@ fn a_backend_that_wraps_nothing_says_so() {
     assert_eq!(made, Err(no));
     lab.settled();
 }
+
+/// Whoever has the permission takes a key as its backend keeps it, and could bring it back as
+/// another that says what they like.
+#[test]
+fn a_key_that_was_not_to_leave_does_not_because_it_went_round() {
+    let lab = lab();
+    let kek = kek(&lab);
+    let public = kem_public(&lab, vec![]);
+    trust(&lab, &public).unwrap();
+    let uses = || mask(Usage::ENCRYPT);
+    let extractable = |is| Attribute::Extractable(is);
+    let has = |id: &str, is| lab.attributes(V, id).contains(&extractable(is));
+    // With a key block, which says that it stays, and with none.
+    for own in [vec![text("KeyUsage", "D0")], vec![]] {
+        let stays = [own.clone(), vec![extractable(false)]].concat();
+        let key = made_with(&lab, 256, Usage::ENCRYPT, stays).unwrap();
+        let kept = lab.wrapped(&key, as_kept()).unwrap();
+        for version in VERSIONS {
+            let asks = vec![uses(), extractable(true)];
+            let refused = lab.register(version, &kept, asks.clone());
+            assert_eq!(refused, Err(R::InvalidAttributeValue));
+            let item = import_wrapped(version, "it came back", &kept, asks);
+            let refused = lab.one("lab", version, item).map(drop);
+            assert_eq!(refused, Err(R::InvalidAttributeValue));
+            // If the request says nothing, it is what it was.
+            let back = lab.register(version, &kept, vec![uses(), come()]).unwrap();
+            assert!(has(&back, false));
+            for how in [wrapped_with(&kek), with_rsa(&public)] {
+                let refused = lab.wrapped(&back, how).map(drop);
+                assert_eq!(refused, Err(R::NotExtractable));
+            }
+        }
+    }
+    // One whose block says that it is exported is as it was too, and may be made to stay.
+    let leaves = made_with(&lab, 256, Usage::ENCRYPT, vec![text("KeyUsage", "D0")]).unwrap();
+    let kept = lab.wrapped(&leaves, as_kept()).unwrap();
+    let back = lab.register(V, &kept, vec![uses(), come()]).unwrap();
+    assert!(has(&back, true));
+    assert!(lab.wrapped(&back, wrapped_with(&kek)).is_ok());
+    let back = lab.register(V, &kept, vec![uses(), extractable(false)]);
+    assert!(has(&back.unwrap(), false));
+    // Both at once cannot be.
+    let both = vec![
+        text("KeyUsage", "D0"),
+        text("Exportability", "E"),
+        extractable(false),
+    ];
+    let refused = made_with(&lab, 256, Usage::ENCRYPT, both);
+    assert_eq!(refused, Err(R::InvalidAttributeValue));
+    lab.settled();
+
+    // The server does not take the word of a backend that frees it.
+    let lab = lab_with(FakePlugin::new().with_fault(Fault::FreesWhatIsKept));
+    let stays = vec![text("KeyUsage", "D0"), extractable(false)];
+    let key = made_with(&lab, 256, Usage::ENCRYPT, stays).unwrap();
+    let kept = lab.wrapped(&key, as_kept()).unwrap();
+    let back = lab.register(V, &kept, vec![uses()]).unwrap();
+    let said = lab.attributes(V, &back);
+    assert!(said.contains(&extractable(false)));
+}
+
+/// The block that a backend adds to a header is of the object, and one that says less than
+/// was asked is no such key.
+#[test]
+fn a_backend_may_add_to_a_header_and_take_nothing_out() {
+    let lab = lab();
+    let macs = Usage::MAC_GENERATE | Usage::MAC_VERIFY;
+    let hmac = vec![
+        Attribute::CryptographicAlgorithm(CryptographicAlgorithm::HmacSha256.into()),
+        Attribute::CryptographicLength(256),
+        mask(macs),
+        text("KeyUsage", "M7"),
+    ];
+    for version in VERSIONS {
+        let made = lab.one("lab", version, create_with(version, hmac.clone()));
+        let made = CreateResponse::decode(&made.unwrap(), version).unwrap();
+        let Identifier::Id(id) = made.unique_identifier else {
+            panic!("not an identifier");
+        };
+        let is = |name: &str| value(&lab, &id, name);
+        let text = |text: &str| Some(Value::TextString(text.to_owned()));
+        assert_eq!(is("OptionalBlocks"), text("HM0621"));
+        assert_eq!(is("KeyCheckValueMethod"), text("HMAC"));
+        assert!(
+            matches!(is("KeyCheckValue"), Some(Value::ByteString(ref value)) if value.len() == 2)
+        );
+        // The one that replaces it is asked for with it, and has it once.
+        let new = lab.re_key("lab", version, &of_key(&id)).unwrap();
+        assert_eq!(value(&lab, &new, "OptionalBlocks"), text("HM0621"));
+    }
+    lab.settled();
+    let both = Usage::ENCRYPT | Usage::DECRYPT;
+    let asks = vec![text("KeyUsage", "D0"), text("OptionalBlocks", "LB0612")];
+    let made = made_with(&lab, 256, both, asks.clone()).unwrap();
+    assert!(lab.attributes(V, &made).contains(&asks[1]));
+    for (fault, asks) in [
+        (Fault::LosesAnOptionalBlock, asks),
+        (
+            Fault::ExportsMoreThanAsked,
+            vec![text("KeyUsage", "D0"), text("Exportability", "E")],
+        ),
+    ] {
+        let lab = lab_with(FakePlugin::new().with_fault(fault));
+        let made = made_with(&lab, 256, both, asks);
+        assert_eq!(made, Err(R::GeneralFailure), "{fault:?}");
+    }
+}

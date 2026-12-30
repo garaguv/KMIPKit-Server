@@ -914,6 +914,12 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         if let Some(made) = macs.flag("cbc_mac")? {
             core.cbc_mac = made;
         }
+        if let Some(bytes) = macs.number("shortest_tag", 8)? {
+            if bytes < 4 {
+                return Err(macs.wrong("shortest_tag", "must be a whole number from 4 to 8"));
+            }
+            core.shortest_tag = bytes as i32;
+        }
         macs.end()?;
     }
 

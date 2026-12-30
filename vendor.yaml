@@ -58,7 +58,7 @@ attributes:
       name: Key Check Value Method
       type: Text String
       client: sets
-      description: How the Key Check Value is computed. Zeros or CMAC.
+      description: How the Key Check Value is computed. Zeros, CMAC or HMAC.
     - attribute_name: TrustedForWrapping
       name: Trusted For Wrapping
       type: Boolean

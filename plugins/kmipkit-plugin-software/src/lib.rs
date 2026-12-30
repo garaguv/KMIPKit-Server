@@ -101,11 +101,12 @@ use kmipkit_plugin::kmipkit::spec::{
     CryptographicAlgorithm, HashingAlgorithm, KeyFormatType, ProtectionStorageMask,
 };
 use kmipkit_plugin::{
-    Backend, BackendError, Call, Capabilities, Config, Context, CreateKey, Created, Crypt, Crypted,
-    Decapsulate, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Health, ImportKey,
-    KeyBlockHeader, KeyClass, KeyFacts, KeyRef, KeySpec, Mac, Maced, Material, MaterialForm,
-    ObjectId, Plugin, PluginInfo, Sign, Signed, Step, Storage, StreamRef, Support, UnwrapKey,
-    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, checked,
+    Backend, BackendError, Call, Capabilities, CipherMac, Config, Context, CreateKey, Created,
+    Crypt, Crypted, Decapsulate, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind,
+    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyRef, KeySpec, Mac, Maced, Material,
+    MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, Step, Storage, StreamRef, Support,
+    UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
+    checked,
 };
 use kmipkit_plugin_common::ml_kem;
 use kmipkit_plugin_common::oaep::Oaep;
@@ -457,6 +458,14 @@ impl Backend for SoftwareBackend {
         capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
         capabilities.unwraps.clone_from(&capabilities.wraps);
         capabilities.headers = true;
+        let ciphers = [
+            CryptographicAlgorithm::Aes,
+            CryptographicAlgorithm::TripleDes,
+        ];
+        for cipher in ciphers {
+            let macs = [CipherMac::cmac(cipher), CipherMac::cbc_mac(cipher, None)];
+            capabilities.cipher_macs.extend(macs);
+        }
         capabilities
     }
 

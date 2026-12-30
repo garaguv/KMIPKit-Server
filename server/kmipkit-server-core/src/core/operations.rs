@@ -497,7 +497,7 @@ impl Core {
                 format: None,
                 shell: shell.map(|(shell, _)| shell),
             };
-            let leaves = facts.leaves();
+            let leaves = key_block::leaves(facts);
             Ok(vec![
                 self.new_object(call, id, now, wanted, leaves, made, body),
             ])
@@ -940,7 +940,7 @@ impl Core {
                     |created: &Created| {
                         let key = Some(created.key.clone());
                         let fixed = key_block::brought(&wanted.given, &request, created, &wrong)?;
-                        Ok(vec![object(key, created.facts.leaves(), fixed)])
+                        Ok(vec![object(key, key_block::leaves(&created.facts), fixed)])
                     },
                     |_| Ok(()),
                 );

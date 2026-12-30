@@ -3,8 +3,8 @@
 //! check changes its number.
 
 use kmipkit_plugin::{
-    CheckMethod, KeyBlock, KeyBlockHeader, UnwrapKey, UnwrapWith, WrapForm, WrapKey, WrapWith,
-    Wrapped,
+    CheckMethod, KeyBlock, KeyBlockHeader, OptionalBlock, UnwrapKey, UnwrapWith, WrapForm, WrapKey,
+    WrapWith, Wrapped,
 };
 use openssl::symm::Cipher;
 
@@ -32,6 +32,14 @@ impl Kept {
             id: self.id.clone(),
             key: self.key.clone(),
         }
+    }
+}
+
+/// Whether the facts of a key say what was asked of its key block.
+fn answers(said: Option<&KeyBlockHeader>, asked: Option<&KeyBlockHeader>) -> bool {
+    match (said, asked) {
+        (Some(said), Some(asked)) => said.answers(asked),
+        (said, asked) => said == asked,
     }
 }
 
@@ -98,7 +106,7 @@ impl Run<'_> {
         self.made_to_use(&id, &created)?;
         let facts = created.facts;
         ensure!(
-            facts.header == request.header,
+            answers(facts.header.as_ref(), request.header.as_ref()),
             "create_key was asked for a key whose key block says {:?}, and its facts say {:?}",
             request.header,
             facts.header
@@ -234,6 +242,9 @@ fn all(run: &mut Run<'_>) -> Checked {
             "the facts of a key have a check value that is not its own"
         );
     }
+    if capabilities.headers {
+        more_of_a_header(run)?;
+    }
     if !wraps && !run.declares(Call::UnwrapKey) {
         return Ok(());
     }
@@ -277,11 +288,108 @@ fn all(run: &mut Run<'_>) -> Checked {
         }
         if capabilities.wraps.contains(&WrapForm::AsKept) {
             let answer = run.wrap(&kept, &WrapWith::AsKept);
-            ok(
+            let wrapped = ok(
                 &format!("wrap_key, as the backend keeps it, of {what},"),
                 answer,
             )?;
+            stays_kept(run, what, &kept, wrapped)?;
         }
+    }
+    Ok(())
+}
+
+/// A key that was made to stay does not leave because it went out as the backend keeps it and
+/// came back, whatever the request says.
+fn stays_kept(run: &mut Run<'_>, what: &str, kept: &Kept, wrapped: Wrapped) -> Checked {
+    let exportable = |header: &KeyBlockHeader| header.is_exportable();
+    // Then it is what the block says, and everybody has it from there.
+    if kept.facts.header.as_ref().is_some_and(exportable)
+        || !run.capabilities.unwraps.contains(&WrapForm::AsKept)
+    {
+        return Ok(());
+    }
+    let asked = request(kept, UnwrapWith::AsKept, wrapped);
+    let id = run.id();
+    let call = format!("unwrap_key, as the backend keeps it, of {what},");
+    let created = ok(&call, run.unwrap(&id, &asked))?;
+    run.made.push((id, created.key));
+    ensure!(
+        !created.facts.leaves(),
+        "{call} makes a key that leaves: whoever brings it so takes it out"
+    );
+    Ok(())
+}
+
+/// The optional blocks that are asked for, and a key of HMAC: some backends add one to its
+/// header, and its check value is made in a way of its own.
+fn more_of_a_header(run: &mut Run<'_>) -> Checked {
+    let mut asked = KeyBlockHeader::new("D0", 'B');
+    asked.optional = vec![OptionalBlock {
+        id: "LB".to_owned(),
+        data: "KMIPKIT".to_owned(),
+    }];
+    let aes = Some(aes());
+    let hmac = Some(CryptographicAlgorithm::HmacSha256.into());
+    let macs = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
+    let of_hmac = KeyBlockHeader::new("M7", 'C');
+    let spec = |algorithm| {
+        let bits = [256, 128].into_iter();
+        let mut specs = bits.map(|bits| KeySpec::new(KeyClass::Symmetric, algorithm, bits));
+        specs.find(|spec| run.declares_for(Call::CreateKey, spec))
+    };
+    let wanted = [
+        ("with an optional block", spec(aes), usage(), asked),
+        ("of HMAC-SHA256", spec(hmac), macs, of_hmac),
+    ];
+    for (what, spec, usage, header) in wanted {
+        let Some(spec) = spec else {
+            continue;
+        };
+        let id = run.id();
+        let mut request = CreateKey::new(id.clone(), spec.clone(), usage, true);
+        request.parameters = ways_of(&spec).swap_remove(0).parameters;
+        request.header = Some(header.clone());
+        let created = match run.backend.create_key(&run.ctx(), &request) {
+            Err(error) if error.kind == ErrorKind::UnsupportedParameters => {
+                run.note(format!("the backend makes no key {what}"));
+                continue;
+            }
+            other => ok(&format!("create_key, of a key {what},"), other)?,
+        };
+        run.made.push((id.clone(), created.key.clone()));
+        let facts = &created.facts;
+        ensure!(
+            answers(facts.header.as_ref(), Some(&header)),
+            "create_key was asked for a key {what} whose key block says {header:?}, and its \
+             facts say {:?}",
+            facts.header
+        );
+        let key = Kept {
+            id,
+            key: created.key.clone(),
+            facts: facts.clone(),
+            parameters: request.parameters,
+        };
+        let Some(check) = facts.check_value.as_ref() else {
+            continue;
+        };
+        let Some(bytes) = run.bytes_of(&key)? else {
+            continue;
+        };
+        let right = match check.method {
+            CheckMethod::Hmac => {
+                let made = PKey::hmac(&bytes).and_then(|key| {
+                    Signer::new(MessageDigest::sha256(), &key)?.sign_oneshot_to_vec(&[])
+                });
+                Some(own(made)?)
+            }
+            _ if spec.algorithm == aes => checked_by(&bytes, check.method)?,
+            _ => None,
+        };
+        ensure!(
+            !check.value.is_empty() && right.is_none_or(|right| right.starts_with(&check.value)),
+            "the check value of a key {what} is not its own"
+        );
     }
     Ok(())
 }
@@ -315,7 +423,7 @@ fn comes_back(run: &mut Run<'_>, form: &str, key: &Kept, asked: &UnwrapKey) -> C
     };
     ensure!(
         back.facts.spec == key.facts.spec
-            && back.facts.header == asked.header
+            && answers(back.facts.header.as_ref(), asked.header.as_ref())
             && back.facts.check_value == key.facts.check_value,
         "{call} says that the key is {:?}, and the one that was wrapped is {:?}",
         back.facts,
@@ -504,7 +612,8 @@ fn in_a_key_block(run: &mut Run<'_>, key: &Kept, kek: &Kept) -> Checked {
     )?;
     run.made.push((id, created.key));
     ensure!(
-        created.facts.spec == key.facts.spec && created.facts.header == header,
+        created.facts.spec == key.facts.spec
+            && answers(created.facts.header.as_ref(), header.as_ref()),
         "unwrap_key, of a key block of which nothing is said, says that it is {:?}",
         created.facts
     );
@@ -605,7 +714,8 @@ fn with_rsa(run: &mut Run<'_>, key: &Kept, bytes: Option<&[u8]>) -> Checked {
         parameters: asked.parameters.clone(),
     };
     ensure!(
-        back.facts.spec == key.facts.spec && back.facts.header == asked.header,
+        back.facts.spec == key.facts.spec
+            && answers(back.facts.header.as_ref(), asked.header.as_ref()),
         "unwrap_key, with RSA, says that the key is {:?}, and it was asked for as {asked:?}",
         back.facts
     );

@@ -211,9 +211,10 @@ impl Known {
             shell,
             rows: Vec::new(),
             names: Vec::new(),
-            extractable: facts.leaves(),
+            extractable: key_block::leaves(facts),
             sensitive,
-            never_left: !facts.leaves() && first!(facts.kept, NeverExtractable) == Some(true),
+            never_left: !key_block::leaves(facts)
+                && first!(facts.kept, NeverExtractable) == Some(true),
             always_sensitive: sensitive && first!(facts.kept, AlwaysSensitive) == Some(true),
             fresh: first!(facts.kept, Fresh) == Some(true),
             not_taken: Vec::new(),

@@ -6,7 +6,7 @@ use crate::{WireError, proto};
 
 /// The most entries of all the lists of one answer. An entry is a key of a
 /// page, a digest, a kept attribute, a way of use, a name of a feature, a
-/// supported call, a loaded library, a way of OAEP, a limit, an optional block or a version:
+/// supported call, a loaded library, a way of OAEP, a limit, a MAC, an optional block or a version:
 /// anything there may be many of that is not a number.
 ///
 /// An empty entry is 2 bytes in a message and up to some 400 in memory. So
@@ -75,7 +75,7 @@ replies! {
     GreetReply: &[one(1, &[many(1, &[])])];
     OpenReply: &[];
     CloseReply: &[];
-    CapabilitiesReply: &[one(1, &[many(1, &[]), many(10, &[]), many(11, &[]), many(12, &[]), many(13, &[])])];
+    CapabilitiesReply: &[one(1, &[many(1, &[]), many(10, &[]), many(11, &[]), many(12, &[]), many(13, &[]), many(19, &[])])];
     HealthReply: &[];
     DescribeKeyReply: &[one(2, FACTS)];
     DestroyKeyReply: &[];

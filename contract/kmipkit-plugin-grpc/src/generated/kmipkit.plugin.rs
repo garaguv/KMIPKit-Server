@@ -216,6 +216,23 @@ pub struct Capabilities {
     /// Whether its keys have what a key block says of them. Absent: they do not.
     #[prost(bool, optional, tag = "18")]
     pub headers: ::core::option::Option<bool>,
+    /// The MACs of a block cipher that it makes and verifies. None: none.
+    #[prost(message, repeated, tag = "19")]
+    pub cipher_macs: ::prost::alloc::vec::Vec<CipherMac>,
+}
+/// A MAC of a block cipher, in the words of the parameters of a MAC. Since 0.5.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CipherMac {
+    /// The KMIP Cryptographic Algorithm: the cipher.
+    #[prost(uint32, optional, tag = "1")]
+    pub algorithm: ::core::option::Option<u32>,
+    /// The KMIP Block Cipher Mode: CMAC or CBC-MAC.
+    #[prost(uint32, optional, tag = "2")]
+    pub mode: ::core::option::Option<u32>,
+    /// The KMIP Key Role Type: which one of ISO/IEC 9797-1. Absent: a CMAC, or
+    /// algorithm 1.
+    #[prost(uint32, optional, tag = "3")]
+    pub role: ::core::option::Option<u32>,
 }
 /// The most data of a call. Since 0.4.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2150,6 +2167,8 @@ pub enum CheckMethod {
     Zeros = 1,
     /// The CMAC of a block of zeros.
     Cmac = 2,
+    /// The HMAC of no data.
+    Hmac = 3,
 }
 impl CheckMethod {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2161,6 +2180,7 @@ impl CheckMethod {
             Self::Unspecified => "CHECK_METHOD_UNSPECIFIED",
             Self::Zeros => "CHECK_METHOD_ZEROS",
             Self::Cmac => "CHECK_METHOD_CMAC",
+            Self::Hmac => "CHECK_METHOD_HMAC",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2169,6 +2189,7 @@ impl CheckMethod {
             "CHECK_METHOD_UNSPECIFIED" => Some(Self::Unspecified),
             "CHECK_METHOD_ZEROS" => Some(Self::Zeros),
             "CHECK_METHOD_CMAC" => Some(Self::Cmac),
+            "CHECK_METHOD_HMAC" => Some(Self::Hmac),
             _ => None,
         }
     }

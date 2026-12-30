@@ -546,7 +546,7 @@ impl Core {
                         let key = Some(created.key.clone());
                         // They were written once already, to count them.
                         let fixed = key_block::brought(given, &request, created, &wrong)?;
-                        let object = object(key, created.facts.leaves(), fixed);
+                        let object = object(key, key_block::leaves(&created.facts), fixed);
                         Ok(vec![object.map_err(|_| "its attributes cannot be kept")?])
                     },
                     still_free,

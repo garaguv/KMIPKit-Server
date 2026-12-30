@@ -1147,7 +1147,9 @@ released yet.
     `as_kept` for a key as the backend keeps it. Neither is given unless it is written.
   - A client may not give a *Vendor Attribute* of `KMIPKit` that is not one of these.
   - **Contract 0.5**: two calls more, `wrap_key` and `unwrap_key`. A plugin of 0.4 or before, in a process of its own, works as it did. The
-    checker has a check more, the 21.
+    checker has a check more, the 21. A backend may add an optional block to a header, and says which MACs of a block cipher it
+    makes (decision 0114).
+  - A key that comes as its backend keeps it is *Extractable* only if its key block says that it is exported.
   - The software plugin keeps 3DES keys of 112 bits, to wrap them. It encrypts nothing with them.
 - **The server signs certificates, and says whether a chain is good**, in the three versions of KMIP and only if the configuration
   file says so (decision 0111, [`docs/certificates.md`](docs/certificates.md)):
@@ -1162,4 +1164,5 @@ released yet.
   public key, and in the backend if not.
 - ***MAC* and *MAC Verify* make a CMAC**, with a key of AES or of 3DES, asked for by the *Block Cipher Mode* `CMAC`, whole or cut to
   a *Tag Length* of 8 bytes or more (decision 0113). The software plugin makes it, with the known answers of NIST SP 800-38B. **CBC-MAC is there too,
-  and off**: the new setting `macs.cbc_mac`. A key whose key block says which MAC it is for makes that one alone.
+  and off**: the new setting `macs.cbc_mac`, which turns on the algorithms 2 to 5 of ISO 9797-1 too, with a backend that has them.
+  `macs.shortest_tag` lets a MAC be of 4 bytes. A key whose key block says which MAC it is for makes that one alone.

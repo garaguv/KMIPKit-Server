@@ -65,17 +65,17 @@ use kmipkit_plugin::kmipkit::protocol::Enumerated;
 use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Digest};
 use kmipkit_plugin::kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm,
-    KemAlgorithm, KeyFormatType, Mask, MaskGenerator, PaddingMethod, ProtectionStorageMask,
-    RecommendedCurve, RevocationReasonCode, State, Tag,
+    KemAlgorithm, KeyFormatType, KeyRoleType, Mask, MaskGenerator, PaddingMethod,
+    ProtectionStorageMask, RecommendedCurve, RevocationReasonCode, State, Tag,
 };
 use kmipkit_plugin::{
-    AttributeChange, Backend, BackendError, Call, Capabilities, CheckMethod, CheckValue, Config,
-    Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed,
-    Direction, Encapsulate, Encapsulated, ErrorKind, Found, Health, ImportKey, KeyBlock,
+    AttributeChange, Backend, BackendError, Call, Capabilities, CheckMethod, CheckValue, CipherMac,
+    Config, Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
+    Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Found, Health, ImportKey, KeyBlock,
     KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material,
-    MaterialForm, ObjectId, Plugin, PluginInfo, Sign, Signed, StateChange, Step, Storage,
-    StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm,
-    WrapKey, WrapWith, Wrapped, checked, is_the_way,
+    MaterialForm, ObjectId, OptionalBlock, Plugin, PluginInfo, Sign, Signed, StateChange, Step,
+    Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac,
+    WrapForm, WrapKey, WrapWith, Wrapped, checked, is_the_way,
 };
 use openssl::ec::{EcGroup, EcKey};
 use openssl::ecdsa::EcdsaSig;
@@ -87,7 +87,7 @@ use openssl::pkey::{HasPublic, Id, PKey, PKeyRef, Private};
 use openssl::pkey_ctx::{PkeyCtx, PkeyCtxRef};
 use openssl::rsa::{Padding, Rsa};
 use openssl::sign::{RsaPssSaltlen, Signer};
-use openssl::symm::Cipher;
+use openssl::symm::{Cipher, Crypter, Mode};
 
 mod ml_kem;
 
@@ -357,6 +357,24 @@ pub enum Fault {
     WrongCheckValue,
     /// `wrap_key` is declared, and none of its forms (21).
     WrapsInNoForm,
+    /// An optional block that was asked for is not in what the key block says (21).
+    LosesAnOptionalBlock,
+    /// The key block says that the key may go further than it was asked for (21).
+    ExportsMoreThanAsked,
+    /// A key that was made to stay comes back, from the form the backend keeps it in, as one
+    /// that leaves (21).
+    FreesWhatIsKept,
+    /// The check value of a key of HMAC is that of some data (21).
+    WrongHmacCheckValue,
+    /// Which MAC of ISO 9797-1 is asked for is passed over: it makes that of algorithm 1
+    /// (13).
+    IgnoresWhichMac,
+    /// A MAC of a block cipher is declared, and is not made (13).
+    LacksADeclaredMac,
+    /// A *Tag Length* is passed over: the MAC is whole (13).
+    IgnoresTheTagLength,
+    /// A MAC that is shorter than the *Tag Length* verifies, if it begins well (13).
+    VerifiesAShorterMac,
     /// Each key that is made takes memory for good (20).
     LeaksMemory,
     /// Each opening takes a file for good (20).
@@ -367,7 +385,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 93] = [
+    pub const ALL: [Fault; 101] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -461,6 +479,14 @@ impl Fault {
         Fault::KeepsRefusedKey,
         Fault::WrongCheckValue,
         Fault::WrapsInNoForm,
+        Fault::LosesAnOptionalBlock,
+        Fault::ExportsMoreThanAsked,
+        Fault::FreesWhatIsKept,
+        Fault::WrongHmacCheckValue,
+        Fault::IgnoresWhichMac,
+        Fault::LacksADeclaredMac,
+        Fault::IgnoresTheTagLength,
+        Fault::VerifiesAShorterMac,
     ];
 }
 
@@ -598,8 +624,10 @@ impl FakePlugin {
     /// What the fake declares unless told otherwise: every optional call,
     /// labels, a full listing, and the state and the usage mask kept by the
     /// backend. Keys: AES of 128, 192 and 256 bits, secret data, opaque
-    /// objects, and pairs of RSA of 2048 bits and on the curve P-256. It
-    /// signs with SHA-256, its MAC is HMAC-SHA256, and it encapsulates with
+    /// objects, a key of 256 bits of HMAC-SHA256 and one of 3DES of 112, for their MACs, and
+    /// pairs of RSA of 2048 bits and on the curve P-256. It
+    /// signs with SHA-256, its MACs are HMAC-SHA256, CMAC and CBC-MAC with AES and algorithm 3
+    /// of ISO 9797-1 with 3DES, and it encapsulates with
     /// RSASVE and with the three parameter sets of ML-KEM. It wraps and unwraps AES
     /// keys in every form, and its keys have what a key block says of them.
     pub fn full_capabilities() -> Capabilities {
@@ -668,9 +696,21 @@ impl FakePlugin {
         capabilities.wraps = vec![WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
         capabilities.unwraps.clone_from(&capabilities.wraps);
         capabilities.headers = true;
+        let (cipher, des) = (
+            CryptographicAlgorithm::Aes,
+            CryptographicAlgorithm::TripleDes,
+        );
+        capabilities.cipher_macs = vec![
+            CipherMac::cmac(cipher),
+            CipherMac::cbc_mac(cipher, None),
+            CipherMac::cbc_mac(des, Some(KeyRoleType::Mac97973)),
+        ];
         for call in [Call::CreateKey, Call::ImportKey] {
+            let hmac = Some(CryptographicAlgorithm::HmacSha256.into());
             capabilities.supports.extend([
                 Support::keys(call, KeyClass::Symmetric, aes, &sizes),
+                Support::keys(call, KeyClass::Symmetric, hmac, &[256]),
+                Support::keys(call, KeyClass::Symmetric, Some(des.into()), &[112]),
                 Support::keys(call, KeyClass::SecretData, None, &[]),
                 Support::keys(call, KeyClass::Opaque, None, &[]),
             ]);
@@ -895,7 +935,12 @@ fn key_of<'a>(
 fn supported(spec: &KeySpec) -> Result<(), BackendError> {
     let aes = Some(Enumerated::Known(CryptographicAlgorithm::Aes));
     let supported = match spec.class {
-        KeyClass::Symmetric => spec.algorithm == aes && [128, 192, 256].contains(&spec.length_bits),
+        KeyClass::Symmetric => {
+            let is = |algorithm: CryptographicAlgorithm| spec.algorithm == Some(algorithm.into());
+            (spec.algorithm == aes && [128, 192, 256].contains(&spec.length_bits))
+                || (is(CryptographicAlgorithm::HmacSha256) && spec.length_bits == 256)
+                || (is(CryptographicAlgorithm::TripleDes) && spec.length_bits == 112)
+        }
         KeyClass::SecretData | KeyClass::Opaque => {
             spec.algorithm.is_none()
                 && spec.length_bits.is_multiple_of(8)
@@ -919,6 +964,15 @@ fn supported(spec: &KeySpec) -> Result<(), BackendError> {
             ErrorKind::UnsupportedParameters,
             format!("the fake has no keys like {spec:?}"),
         ))
+    }
+}
+
+/// The bytes of a key: those of 3DES have a bit of parity in each, which its length does not
+/// count.
+fn bytes_of(spec: &KeySpec) -> usize {
+    match spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into()) {
+        true => 16,
+        false => spec.length_bits as usize / 8,
     }
 }
 
@@ -1239,7 +1293,7 @@ fn rsasve(public: &[u8], same: bool) -> Result<(Vec<u8>, Vec<u8>), BackendError>
     Ok((secret, data))
 }
 
-fn hmac(
+fn hmac_sha256(
     key: &[u8],
     parameters: &CryptographicParameters,
     data: &[u8],
@@ -1252,6 +1306,90 @@ fn hmac(
     Signer::new(MessageDigest::sha256(), &key)
         .and_then(|mut signer| signer.sign_oneshot_to_vec(data))
         .map_err(openssl_failed)
+}
+
+/// Any MAC of the fake, whole or as long as its *Tag Length* says.
+fn made(
+    key: &[u8],
+    parameters: &CryptographicParameters,
+    data: &[u8],
+) -> Result<Vec<u8>, BackendError> {
+    let Some(mode) = parameters.block_cipher_mode else {
+        return hmac_sha256(key, parameters, data);
+    };
+    let is = |algorithm: CryptographicAlgorithm| {
+        parameters.cryptographic_algorithm == Some(algorithm.into())
+    };
+    let cipher = match key.len() {
+        16 if is(CryptographicAlgorithm::TripleDes) => Cipher::des_ede3_cbc(),
+        16 => Cipher::aes_128_cbc(),
+        24 => Cipher::aes_192_cbc(),
+        _ => Cipher::aes_256_cbc(),
+    };
+    let block = cipher.block_size();
+    let mut data = data.to_vec();
+    if parameters.padding_method == Some(PaddingMethod::Zeros.into()) {
+        data.resize(data.len().next_multiple_of(block).max(block), 0);
+    }
+    let mut mac = if mode == BlockCipherMode::Cmac {
+        PKey::cmac(&cipher, key)
+            .and_then(|key| Signer::new_without_digest(&key)?.sign_oneshot_to_vec(&data))
+            .map_err(openssl_failed)?
+    } else {
+        if data.is_empty() || !data.len().is_multiple_of(block) {
+            let why = "the data is not whole blocks, and nothing fills them";
+            return Err(error(ErrorKind::BadParameters, why));
+        }
+        match parameters.key_role_type.is_some() {
+            true => retail(key, &data).map_err(openssl_failed)?,
+            false => {
+                let key = match block {
+                    8 => [key, &key[..8]].concat(),
+                    _ => key.to_vec(),
+                };
+                last_block(cipher, &key, &data).map_err(openssl_failed)?
+            }
+        }
+    };
+    let tag = parameters.tag_length.map(usize::try_from);
+    match tag {
+        Some(Ok(bytes)) if (1..=block).contains(&bytes) => mac.truncate(bytes),
+        None => {}
+        _ => {
+            return Err(error(
+                ErrorKind::BadParameters,
+                "the MAC has another length",
+            ));
+        }
+    }
+    Ok(mac)
+}
+
+/// The last block of the data encrypted in CBC, from an IV of zeros.
+fn last_block(cipher: Cipher, key: &[u8], data: &[u8]) -> Result<Vec<u8>, ErrorStack> {
+    let block = cipher.block_size();
+    let mut crypter = Crypter::new(cipher, Mode::Encrypt, key, Some(&vec![0; block]))?;
+    crypter.pad(false);
+    let mut out = vec![0; data.len() + block];
+    let made = crypter.update(data, &mut out)?;
+    Ok(out[made - block..made].to_vec())
+}
+
+/// Algorithm 3 of ISO 9797-1: CBC-MAC with DES and the first half of the key, whose last
+/// block is decrypted with the second and encrypted with the first.
+fn retail(key: &[u8], data: &[u8]) -> Result<Vec<u8>, ErrorStack> {
+    // DES is 3DES with one key three times, and OpenSSL has no other here.
+    let one = |half: &[u8]| half.repeat(3);
+    let (first, second) = (one(&key[..8]), one(&key[8..]));
+    let mut last = last_block(Cipher::des_ede3_cbc(), &first, data)?;
+    for (mode, key) in [(Mode::Decrypt, &second), (Mode::Encrypt, &first)] {
+        let mut crypter = Crypter::new(Cipher::des_ede3(), mode, key, None)?;
+        crypter.pad(false);
+        let mut out = vec![0; 16];
+        let made = crypter.update(&last, &mut out)?;
+        last = out[..made].to_vec();
+    }
+    Ok(last)
 }
 
 /// The mechanism of an encapsulation, if the fake has it and its secret can be
@@ -1376,6 +1514,17 @@ impl FakeBackend {
         if key.header.is_some() && aes {
             facts.check_value = check_value(&key.material).ok();
         }
+        let hmac = key.spec.algorithm == Some(CryptographicAlgorithm::HmacSha256.into());
+        if key.header.is_some() && hmac {
+            let parameters = CryptographicParameters::new()
+                .cryptographic_algorithm(CryptographicAlgorithm::HmacSha256);
+            let of: &[u8] = match self.has(Fault::WrongHmacCheckValue) {
+                true => b"data",
+                false => b"",
+            };
+            let value = hmac_sha256(&key.material, &parameters, of).ok();
+            facts.check_value = value.map(|mac| CheckValue::new(CheckMethod::Hmac, &mac[..2]));
+        }
         if self.has(Fault::WrongCheckValue)
             && let Some(check) = &mut facts.check_value
         {
@@ -1446,7 +1595,9 @@ impl FakeBackend {
         let Some(written) = &self.fixes else {
             return Ok(Vec::new());
         };
-        if !matches!(new.spec.class, KeyClass::Symmetric | KeyClass::Private) {
+        // One of 3DES has one use here: there is nothing to choose.
+        let one_use = new.spec.algorithm == Some(CryptographicAlgorithm::TripleDes.into());
+        if !matches!(new.spec.class, KeyClass::Symmetric | KeyClass::Private) || one_use {
             return Ok(Vec::new());
         }
         let is_for = |way: &&CryptographicParameters| {
@@ -1609,6 +1760,20 @@ impl FakeBackend {
                 if self.has(Fault::MakesAnotherHeader) {
                     header.mode_of_use = 'N';
                 }
+                if self.has(Fault::LosesAnOptionalBlock) {
+                    header.optional.clear();
+                }
+                if self.has(Fault::ExportsMoreThanAsked) {
+                    header.exportability = 'S';
+                }
+                // As some devices do: which hash the key is for.
+                let hmac = new.spec.algorithm == Some(CryptographicAlgorithm::HmacSha256.into());
+                if hmac && header.optional.iter().all(|block| block.id != "HM") {
+                    header.optional.push(OptionalBlock {
+                        id: "HM".to_owned(),
+                        data: "21".to_owned(),
+                    });
+                }
                 header
             }),
         };
@@ -1712,7 +1877,7 @@ impl Backend for FakeBackend {
 
     fn create_key(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         if self.refuses_and_creates(ctx) {
-            let material = random_bytes(req.spec.length_bits as usize / 8);
+            let material = random_bytes(bytes_of(&req.spec));
             self.keep(req, material, None)?;
             return Err(error(
                 ErrorKind::Unavailable,
@@ -1739,7 +1904,7 @@ impl Backend for FakeBackend {
         if self.has(Fault::DeclaresWhatItLacks) && req.spec.length_bits == 192 {
             return Err(no_such_parameters());
         }
-        self.keep(req, random_bytes(req.spec.length_bits as usize / 8), None)
+        self.keep(req, random_bytes(bytes_of(&req.spec)), None)
     }
 
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
@@ -1777,6 +1942,10 @@ impl Backend for FakeBackend {
             ));
         }
         let mut bits = req.material.bytes.len() * 8;
+        if req.spec.class == KeyClass::Symmetric && req.material.bytes.len() == bytes_of(&req.spec)
+        {
+            bits = req.spec.length_bits as usize;
+        }
         let mut public = None;
         if let Some(set) = Set::of(&req.spec) {
             if self.has(Fault::OnlySeeds) && req.material.bytes.len() > 128 {
@@ -1863,7 +2032,12 @@ impl Backend for FakeBackend {
         }
         let (material, header) = (found.material.clone(), found.header.clone());
         if matches!(req.with, WrapWith::AsKept) {
-            let none = || KeyBlockHeader::new(NO_HEADER, 'N');
+            // One with no header says there whether it was made to stay.
+            let none = || {
+                let mut none = KeyBlockHeader::new(NO_HEADER, 'N');
+                none.exportability = if found.extractable { 'E' } else { 'N' };
+                none
+            };
             let mut wrapped = sealed(OWN, 'X', &header.clone().unwrap_or_else(none), &material)?;
             wrapped.header = header;
             return Ok(wrapped);
@@ -1933,6 +2107,7 @@ impl Backend for FakeBackend {
             self.has(Fault::TellsWhyItDoesNotOpen),
         );
         let needed = CryptographicUsageMask::UNWRAP_KEY;
+        let mut extractable = req.extractable;
         let opened = match &req.with {
             UnwrapWith::KeyBlock { id, key } => {
                 let kek = self.wrapping(&mut self.store(), (id, key), needed)?;
@@ -1941,6 +2116,7 @@ impl Backend for FakeBackend {
             }
             UnwrapWith::AsKept => {
                 let (header, key) = unsealed(OWN, 'X', &req.wrapped, how)?;
+                extractable &= header.is_exportable() || self.has(Fault::FreesWhatIsKept);
                 (Some(header).filter(|it| it.usage != NO_HEADER), key)
             }
             UnwrapWith::Rsa {
@@ -1968,7 +2144,7 @@ impl Backend for FakeBackend {
         let other = req.class != spec.class
             || req.spec.as_ref().is_some_and(|said| *said != spec)
             || (req.header.is_some() && req.header != header);
-        let mut new = CreateKey::new(req.id.clone(), spec, req.usage, req.extractable);
+        let mut new = CreateKey::new(req.id.clone(), spec, req.usage, extractable);
         new.parameters.clone_from(&req.parameters);
         new.header = header;
         if self.has(Fault::UnwrapsAnother) {
@@ -2121,7 +2297,7 @@ impl Backend for FakeBackend {
         {
             return Err(no_such_parameters());
         }
-        if found.spec.class != KeyClass::Symmetric
+        if found.spec.algorithm != Some(aes)
             || parameters
                 .cryptographic_algorithm
                 .is_some_and(|algorithm| algorithm != aes)
@@ -2368,7 +2544,17 @@ impl Backend for FakeBackend {
         match self.hold(of, &req.step, req.data)? {
             Piece::More(stream) => Ok(Maced::more(stream)),
             Piece::All(data) => {
-                let mut mac = hmac(&secret, req.parameters, &data)?;
+                let mut parameters = req.parameters.clone();
+                if self.has(Fault::IgnoresWhichMac) {
+                    parameters.key_role_type = None;
+                }
+                if self.has(Fault::IgnoresTheTagLength) {
+                    parameters.tag_length = None;
+                }
+                if self.has(Fault::LacksADeclaredMac) && parameters.block_cipher_mode.is_some() {
+                    return Err(no_such_parameters());
+                }
+                let mut mac = made(&secret, &parameters, &data)?;
                 if self.has(Fault::WrongMac) {
                     mac[0] ^= 1;
                 }
@@ -2398,9 +2584,14 @@ impl Backend for FakeBackend {
         match self.hold(of, &req.step, req.data)? {
             Piece::More(stream) => Ok(Verified::more(stream)),
             Piece::All(data) => {
-                let right = hmac(&secret, req.parameters, &data)?;
+                let right = made(&secret, req.parameters, &data)?;
                 let given = req.mac.unwrap_or_default();
-                let same = given.len() == right.len() && openssl::memcmp::eq(given, &right);
+                let short = self.has(Fault::VerifiesAShorterMac) && !given.is_empty();
+                let right = match right.get(..given.len()) {
+                    Some(begins) if short => begins,
+                    _ => &right,
+                };
+                let same = given.len() == right.len() && openssl::memcmp::eq(given, right);
                 Ok(Verified::new(same || self.has(Fault::AnyMacIsValid)))
             }
         }

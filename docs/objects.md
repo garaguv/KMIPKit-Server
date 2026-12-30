@@ -743,6 +743,10 @@ Create
 - **The *Key Role Type* of the *Cryptographic Parameters* says it too**, for the usages that have one:
   `KEK` is `K0`, `ZPK` is `P0`, `CVK` is `C0`, `DEK` is `D0`. With both, they agree or the request is
   refused. With a backend that keeps nothing of a key block, the role is a parameter and no more.
+- **A key that is not *Extractable* has the `Exportability` `N`**, and one with `N` is not *Extractable*. Said both ways, it is
+  refused.
+- **The object says what its backend made**: it may have an optional block that nobody asked for, such as `HM`, the
+  hash of a key of HMAC, and be less exportable than it was asked.
 - **Of a pair, the usage is one**, said of either key or in the *Common Attributes*, and each key has its
   own `ModeOfUse`: `S` and `V` with `S0`. So give a `ModeOfUse` in the attributes of its key, or leave it
   out.
@@ -776,6 +780,9 @@ Create
 
 **A key that comes wrapped is always *Sensitive***: it leaves wrapped, and never in the clear.
 
+**A key that comes as its backend keeps it is *Extractable* only if its key block says so**, with the `Exportability` `E` or
+`S`. If it has no key block, it is not. Otherwise a key that was not to leave would, once it had gone round.
+
 | What is wrong | *Get*, *Export* | *Register*, *Import* |
 |---|---|---|
 | The key that wraps is not there, or is of another client or another tenant | *Wrapping Object Not Found* | *Invalid Field* |
@@ -789,7 +796,7 @@ Create
 | The key is not *Extractable* | *Not Extractable*; in *Export*, *Permission Denied* | — |
 | With RSA, the `KeyUsage` is not of data, of MACs or of wrapping: it would be lost | *Permission Denied* | *Permission Denied* |
 | The wrapped key does not open. The answer does not say why | — | *Invalid Field* |
-| It is not what the request says: its algorithm, its length, its usage, its check value; or the request says that it is not *Sensitive* | — | *Invalid Attribute Value*, and nothing is left of it |
+| It is not what the request says: its algorithm, its length, its usage, its check value; or the request says that it is not *Sensitive*, or that a key which came as its backend keeps it is *Extractable* and its key block does not | — | *Invalid Attribute Value*, and nothing is left of it |
 
 The reasons are those that the table of errors of each operation has: *Register* and *Import* have
 none for the key that wraps.

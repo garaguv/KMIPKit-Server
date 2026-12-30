@@ -1150,3 +1150,8 @@ What was seen while it was written:
   the mode round would have failed for being right.
 - **A plugin that says `KeyNotFound` of the key that wraps** would have the server take the other
   one for gone. So the rule has a check of its own.
+- **Whoever wrote the first plugin of a device against it found three things in a day**: an optional block that the
+  device adds by itself, a check value with no name, and a private key with no place for its exportability. The fake
+  backend had none of the three, because whoever wrote it had written the contract. It has them now.
+- **A capability that says "I have MACs" was not enough.** A plugin that reads the fields it knows and passes over the rest
+  makes another MAC, and both sides say *Success*. What tells one algorithm from another is declared.

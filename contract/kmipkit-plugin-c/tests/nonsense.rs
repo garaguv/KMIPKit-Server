@@ -178,6 +178,7 @@ fn a_backend_that_makes_no_sense_is_closed_again() {
         "identity",
         "wraps",
         "headers",
+        "cipher_macs",
     ] {
         let (kind, why) = open(&library, how).err().unwrap();
         assert_eq!(kind, ErrorKind::Internal, "{how}: {why}");

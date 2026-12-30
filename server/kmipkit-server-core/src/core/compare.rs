@@ -450,10 +450,10 @@ impl Core {
         // A client may say of a key that may leave that it may not any more,
         // and that is the server's to keep. What a backend is held to is
         // what the key was made with.
-        if facts.leaves() && first!(kept, NeverExtractable) == Some(true) {
+        if key_block::leaves(facts) && first!(kept, NeverExtractable) == Some(true) {
             what.push("it was made never to leave, and the backend would give it".to_owned());
         }
-        if !facts.leaves() && first!(kept, Extractable) == Some(true) {
+        if !key_block::leaves(facts) && first!(kept, Extractable) == Some(true) {
             what.push("it may leave, and the backend would not give it".to_owned());
         }
         for tag in &self.gate.capabilities().keeps {

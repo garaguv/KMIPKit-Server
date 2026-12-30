@@ -47,6 +47,14 @@ fn digest(mac: CryptographicAlgorithm) -> Option<&'static MdRef> {
     }
 }
 
+/// The HMAC of no data, with a key that is of one.
+pub(crate) fn of_nothing(spec: &KeySpec, key: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    key_bytes(spec)?;
+    let mut parameters = CryptographicParameters::default();
+    parameters.cryptographic_algorithm = spec.algorithm;
+    Mac::begin(&parameters, spec, key).and_then(Mac::end).ok()
+}
+
 fn failed(_: ErrorStack) -> BackendError {
     error(ErrorKind::Internal, "OpenSSL did not make the MAC")
 }
@@ -120,6 +128,10 @@ fn of_a_cipher(
         .and(spec.algorithm)
         .and_then(Enumerated::known);
     let cbc = known.and_then(|known| cipher::cbc(known, spec.length_bits));
+    if parameters.key_role_type.is_some() {
+        let why = "of ISO 9797-1 the plugin makes algorithm 1";
+        return Err(refused(why));
+    }
     let cbc = cbc.ok_or_else(|| refused("the plugin makes these MACs with AES and 3DES"))?;
     let block = cbc.block_size();
     let tag = parameters.tag_length.map(usize::try_from).transpose();

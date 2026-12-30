@@ -2440,10 +2440,25 @@
           "key": "cbc_mac",
           "path": "macs.cbc_mac",
           "summary": "Whether they make a CBC-MAC.",
-          "description": "ISO 9797-1, algorithm 1, and ISO 16609, with a key of AES or of 3DES. For a client that speaks with one that knows no other.",
+          "description": "ISO 9797-1, algorithms 1 to 5, and ISO 16609, with a key of AES or of 3DES: those that the backend has. For a client that speaks with one that knows no other.",
           "warning": "With `true`, whoever may ask for the CBC-MAC of texts of several lengths can make that of another text. Only where every text has the same length, or begins with it.",
           "required": false,
           "default": false,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#macs-what-makes-a-mac"
+        },
+        {
+          "kind": "integer",
+          "id": "macs.shortest_tag",
+          "key": "shortest_tag",
+          "path": "macs.shortest_tag",
+          "summary": "The fewest bytes of a CMAC or of a CBC-MAC that is cut short.",
+          "description": "Programs of payments use 4.",
+          "warning": "One of 4 bytes is guessed once in some four thousand million tries, and nothing here counts the tries of MAC Verify.",
+          "required": false,
+          "default": 8,
+          "minimum": 4,
+          "maximum": 8,
           "takes_effect": "restart",
           "page": "docs/configuration.md#macs-what-makes-a-mac"
         }

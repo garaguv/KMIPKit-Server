@@ -1,7 +1,8 @@
 # 0110. Contract 0.5, and keys that leave wrapped
 
 **Status:** Accepted · 2026-12-30. It follows the rules of
-[decision 0009](0009-contract-0-1-is-closed.md).
+[decision 0009](0009-contract-0-1-is-closed.md). [0114](0114-what-contract-0-5-lacked.md) changes three things of it, before it is
+published: what a backend answers of a header, a check value, and a key that comes as its backend keeps it.
 
 ## Context
 

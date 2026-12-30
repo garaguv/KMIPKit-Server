@@ -88,3 +88,4 @@ record supersedes the old one and both stay.
 | [0111](0111-certificates-that-the-server-signs.md) | Certificates that the server signs, and those it looks at | Accepted |
 | [0112](0112-certificate-requests-and-pgp-keys.md) | Certificate requests and PGP keys as objects | Accepted |
 | [0113](0113-macs-of-a-block-cipher.md) | MACs of a block cipher: CMAC and CBC-MAC | Accepted |
+| [0114](0114-what-contract-0-5-lacked.md) | What contract 0.5 lacked for keys of a key block and for MACs | Accepted |

@@ -207,6 +207,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     static const kmipkit_limit limit = {99, 1};
     static const uint32_t no_mode = 0;
     static const uint32_t no_form = 4;
+    static const kmipkit_cipher_mac no_mac = {0, 0, 0};
     static const uint32_t no_tag = 5;
     static const char *const no_text = NULL;
     const char *wrong = backend;
@@ -259,6 +260,8 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
         can.wraps = &no_form, can.wraps_count = 1;
     if (is(wrong, "headers"))
         memset(&can.headers, 7, 1);
+    if (is(wrong, "cipher_macs"))
+        can.cipher_macs = &no_mac, can.cipher_macs_count = 1;
     call->capabilities(call, is(wrong, "null") ? NULL : &can);
     return KMIPKIT_OK;
 }

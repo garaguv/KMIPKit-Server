@@ -14,12 +14,13 @@ use kmipkit_plugin::kmipkit::spec::{
     RecommendedCurve, RevocationReasonCode, State, Tag,
 };
 use kmipkit_plugin::{
-    AttributeChange, Backend, CONTRACT, Call, CheckMethod, CheckValue, Client, Config, Context,
-    CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed, Direction,
-    Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey, KeyBlockHeader,
-    KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material, Oaep, ObjectId,
-    OptionalBlock, Plugin, Sign, Signed, StateChange, Step, Storage, StreamRef, ToSign, UnwrapKey,
-    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
+    AttributeChange, Backend, CONTRACT, Call, CheckMethod, CheckValue, CipherMac, Client, Config,
+    Context, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind, Destroyed,
+    Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
+    KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, Mac, Maced, Material,
+    Oaep, ObjectId, OptionalBlock, Plugin, Sign, Signed, StateChange, Step, Storage, StreamRef,
+    ToSign, UnwrapKey, UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith,
+    Wrapped,
 };
 
 const SETTINGS: &str = "{\"a\": \"ñ\"}";
@@ -225,6 +226,15 @@ fn what_the_backend_says_of_itself() {
     let forms = [WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
     assert_eq!((&can.wraps[..], &can.unwraps[..]), (&forms[..], &forms[..]));
     assert!(can.headers);
+    let macs = [
+        CipherMac::cmac(CryptographicAlgorithm::Aes),
+        CipherMac::cbc_mac(
+            CryptographicAlgorithm::TripleDes,
+            Some(KeyRoleType::Mac97973),
+        ),
+    ];
+    assert_eq!(can.cipher_macs[..2], macs);
+    assert_eq!(can.cipher_macs.len(), 3);
 
     let soon = Instant::now() + Duration::from_secs(3600);
     let how = || "how it is".to_owned();

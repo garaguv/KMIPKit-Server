@@ -212,6 +212,13 @@ of 2048 bits, on P-256 and with Ed25519, and always with SHA-256.
 | The MAC is the right one: that of OpenSSL with the same key | 13 | `WrongMac` |
 | A wrong MAC is an answer, not an error, and is not valid | 13 | `AnyMacIsValid` |
 | The same of a MAC and a *Context String* | 13 | `MacWithoutContext` |
+| Every MAC of `cipher_macs` is made | 13 | `LacksADeclaredMac` |
+| It is the right one: of a CMAC and of algorithms 1 and 3 of ISO 9797-1, that of the checker. Any other of ISO 9797-1 is at least not algorithm 1 | 13 | `IgnoresWhichMac` |
+| A *Tag Length* gives the first bytes | 13 | `IgnoresTheTagLength` |
+| A MAC of another length than its *Tag Length* is not valid | 13 | `VerifiesAShorterMac` |
+
+A MAC of a block cipher is tried with a key that is brought: of a backend that takes none, the report says that
+nobody saw which MAC it is.
 
 Nothing looks at whether two MACs are **compared in constant time**: how
 long a call takes on a machine that does other things is no evidence.
@@ -253,7 +260,8 @@ the data: it goes to the log of the server, and the client is told one thing.
 |---|---|---|
 | A call that wraps or unwraps is declared with its forms, and the forms with their call | 21 | `WrapsInNoForm` |
 | A key is made with what its key block was to say, and its facts say it | 21 | `MakesAnotherHeader`, `HidesItsHeader` |
-| The check value of a key is its own | 21 | `WrongCheckValue`, `ExportsOtherBytes` |
+| What the facts say is what was asked, with the optional blocks that the backend adds, and no more exportable | 21 | `LosesAnOptionalBlock`, `ExportsMoreThanAsked` |
+| The check value of a key is its own, of a key of HMAC too | 21 | `WrongCheckValue`, `WrongHmacCheckValue`, `ExportsOtherBytes` |
 | A key block says no more of its key than the facts do | 21 | `AnotherHeaderInBlock` |
 | The answer of `wrap_key` says what the key block does | 21 | `HidesWhatTheBlockSays` |
 | A key that is wrapped comes back the same, in each form | 21 | `UnwrapsAnother` |
@@ -261,6 +269,7 @@ the data: it goes to the log of the server, and the client is told one thing.
 | A key made with `extractable: false` is wrapped by no other, and its facts say so | 21 | `WrapsWhatStays`, `SaysExtractable` |
 | Nor one whose key block says `N` | 21 | `WrapsWhatIsNotExported` |
 | As the backend keeps it, both are given | 21 | none |
+| And neither comes back as one that leaves, unless its key block says that it may | 21 | `FreesWhatIsKept` |
 | A key that is not for wrapping wraps none | 21 | `WrapsWithAnyKey` |
 | When the key that wraps is gone the error is `BadParameters`, and never `KeyNotFound`, which is of the other | 21 | `BlamesTheWrappedKey`, `UsesDestroyed` |
 | A key block that was changed anywhere is `CryptoFailure` | 21 | `OpensAnyBlock` |

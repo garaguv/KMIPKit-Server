@@ -1,5 +1,6 @@
 //! The checks, and what they share. Those of the endurance part are in
-//! [`endurance`], and that of the wrapped keys in [`wrapped`].
+//! [`endurance`], that of the wrapped keys in [`wrapped`], and the MACs of a block cipher in
+//! [`cipher_macs`].
 
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -82,6 +83,7 @@ macro_rules! ensure {
 }
 
 // After the macro it uses.
+mod cipher_macs;
 mod endurance;
 mod wrapped;
 
@@ -2876,6 +2878,22 @@ fn verify_with(run: &mut Run<'_>, kind: KeyKind) -> Result<bool, Stop> {
 // --- 13 -----------------------------------------------------------------------
 
 fn macs(run: &mut Run<'_>) -> Checked {
+    let hmac = hmacs(run);
+    let any = run.declares(Call::Mac) || run.declares(Call::VerifyMac);
+    if !any || run.capabilities.cipher_macs.is_empty() || matches!(hmac, Err(Stop::Failed(_))) {
+        return hmac;
+    }
+    let tried = cipher_macs::cipher_macs(run)?;
+    match hmac {
+        Err(Stop::Skipped(why) | Stop::NotTried(why)) if tried => {
+            run.note(why);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+fn hmacs(run: &mut Run<'_>) -> Checked {
     let (makes, verifies) = (run.declares(Call::Mac), run.declares(Call::VerifyMac));
     if !makes && !verifies {
         return skip("neither mac nor verify_mac is declared");

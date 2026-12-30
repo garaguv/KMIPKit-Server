@@ -12,7 +12,7 @@ use kmipkit::Secret;
 use kmipkit::protocol::Enumerated;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Digest};
 use kmipkit::spec::{
-    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm,
+    BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, HashingAlgorithm, KeyRoleType,
     ProtectionStorageMask, RecommendedCurve, RevocationReasonCode, Tag,
 };
 
@@ -475,8 +475,10 @@ pub struct KeyFacts {
     /// ([`wrap_key`](crate::Backend::wrap_key), but for [`WrapWith::AsKept`],
     /// which gives it to nobody but the backend). Since 0.5.
     pub wrappable: bool,
-    /// What the key block of the key says of it, if it has one. The server keeps
-    /// it with the object, and it never changes. Since 0.5.
+    /// What the key block of the key says of it, if it has one: what was asked for, or
+    /// what [answers it](KeyBlockHeader::answers). The server keeps it with the object,
+    /// and it never changes. With the exportability `N` the key is not `wrappable`.
+    /// Since 0.5.
     pub header: Option<KeyBlockHeader>,
     /// The check value of the key, if the backend gives it: a few bytes by which two
     /// people see that they have the same key. Since 0.5.
@@ -513,8 +515,9 @@ impl KeyFacts {
 /// two says is not looked at, but for the *KEM Algorithm*: a key that does not
 /// say one is not for sharing secrets. Since 0.4.
 ///
-/// The IV, the lengths of it and of the counter, the *P Source* and the *Key Role
-/// Type* do not tell one way from another here.
+/// The IV, the lengths of it and of the counter and the *P Source* do not tell one way
+/// from another here. Nor does the *Key Role Type*, but for a CBC-MAC, where it says which
+/// of ISO 9797-1 it is ([`Mac`]).
 ///
 /// ```
 /// use kmipkit_plugin::is_the_way;
@@ -547,6 +550,16 @@ pub fn is_the_way(way: &CryptographicParameters, used: &CryptographicParameters)
             &used.mask_generator_hashing_algorithm,
         )
         && way.kem_algorithm == used.kem_algorithm
+        && (way.block_cipher_mode != Some(BlockCipherMode::CbcMac.into())
+            || which_mac(way) == which_mac(used))
+}
+
+/// The role that tells one CBC-MAC from another: none is algorithm 1 of ISO 9797-1, which is
+/// ISO 16609 too.
+fn which_mac(parameters: &CryptographicParameters) -> Option<Enumerated<KeyRoleType>> {
+    let first = [KeyRoleType::Mac16609, KeyRoleType::Mac97971];
+    let role = parameters.key_role_type;
+    role.filter(|role| !first.iter().any(|one| role == one))
 }
 
 /// What [`destroy_key`](crate::Backend::destroy_key) did.
@@ -720,6 +733,11 @@ pub struct UnwrapKey {
     pub usage: CryptographicUsageMask,
     /// `false`: the backend must never give the key, in the clear nor wrapped by
     /// another one.
+    ///
+    /// With [`UnwrapWith::AsKept`], `true` does not make a key leave that was made to stay:
+    /// **one that is kept leaves only if what is kept says so**, by the exportability of its
+    /// header or by a mark of the backend. Of a key that says nothing of it, the facts
+    /// say that it stays.
     pub extractable: bool,
     /// How the client says it is going to use the key, as in
     /// [`CreateKey::parameters`].
@@ -1227,6 +1245,24 @@ impl Verified {
 /// another: KMIP makes an HMAC with a key that says it is of AES. The
 /// server has settled it, as for a [`Sign`], and what is said there of a
 /// parameter the backend does not apply holds here: a *Tag Length*, for one.
+///
+/// # The MACs of a block cipher
+///
+/// Since 0.5. The *Cryptographic Algorithm* is that of the key, and the *Block Cipher Mode* is
+/// there. **A backend declares those it makes in [`Capabilities::cipher_macs`]**, and is
+/// asked for no other.
+///
+/// | *Block Cipher Mode* | *Key Role Type* | The MAC |
+/// |---|---|---|
+/// | `CMAC` | none | NIST SP 800-38B |
+/// | `CBC-MAC` | none | Algorithm 1 of ISO/IEC 9797-1, and ISO 16609 |
+/// | `CBC-MAC` | `MAC97972` to `MAC97975` | Algorithms 2 to 5 of ISO/IEC 9797-1, in its numbers of 1999, which are those of the usages `M2` to `M5` of a key block |
+///
+/// - Of a CBC-MAC the *Padding Method* is always there: `None`, and the data is whole
+///   blocks, or `Zeros`.
+/// - A *Tag Length*, in bytes, cuts the MAC: the first ones are given. The server asks for four
+///   or more.
+/// - In algorithms 2 to 5 a key of 3DES is two keys of DES: it has 112 bits.
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Mac<'a> {
@@ -1664,6 +1700,42 @@ pub struct Capabilities {
     /// ([`KeyFacts::header`]) and are used by it. Without it, a client that asks for
     /// one is refused: a key for PINs would be made as any other. Since 0.5.
     pub headers: bool,
+    /// The MACs of a block cipher that the backend makes and verifies
+    /// ([`Mac`]), if it declares [`Call::Mac`] or [`Call::VerifyMac`]. One that is not here is
+    /// not asked for. Since 0.5.
+    pub cipher_macs: Vec<CipherMac>,
+}
+
+/// A MAC of a block cipher ([`Capabilities::cipher_macs`]), in the words of the parameters
+/// of a [`Mac`]. Since 0.5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CipherMac {
+    /// The cipher, which is that of the key.
+    pub algorithm: Enumerated<CryptographicAlgorithm>,
+    /// `CMAC` or `CBC-MAC`.
+    pub mode: Enumerated<BlockCipherMode>,
+    /// Which one of ISO/IEC 9797-1. `None`: algorithm 1, or a CMAC.
+    pub role: Option<Enumerated<KeyRoleType>>,
+}
+
+impl CipherMac {
+    /// A CMAC.
+    pub fn cmac(algorithm: CryptographicAlgorithm) -> CipherMac {
+        CipherMac {
+            algorithm: algorithm.into(),
+            mode: BlockCipherMode::Cmac.into(),
+            role: None,
+        }
+    }
+
+    /// A MAC of ISO/IEC 9797-1. `None`: its algorithm 1.
+    pub fn cbc_mac(algorithm: CryptographicAlgorithm, role: Option<KeyRoleType>) -> CipherMac {
+        CipherMac {
+            algorithm: algorithm.into(),
+            mode: BlockCipherMode::CbcMac.into(),
+            role: role.map(Into::into),
+        }
+    }
 }
 
 impl Capabilities {
@@ -1695,6 +1767,7 @@ impl Capabilities {
             wraps: Vec::new(),
             unwraps: Vec::new(),
             headers: false,
+            cipher_macs: Vec::new(),
         }
     }
 
@@ -1724,6 +1797,34 @@ impl Capabilities {
         let least = of_the_call.map(|(_, bytes)| *bytes).min();
         least.map_or(self.max_message_bytes, |bytes| {
             bytes.min(self.max_message_bytes)
+        })
+    }
+
+    /// Whether the backend makes the MAC of a block cipher that these parameters ask for,
+    /// which are settled ([`Mac`]).
+    ///
+    /// ```
+    /// use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
+    /// use kmipkit_plugin::kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, KeyRoleType};
+    /// use kmipkit_plugin::kmipkit::spec::ProtectionStorageMask;
+    /// use kmipkit_plugin::{Capabilities, CipherMac, Storage};
+    ///
+    /// let hardware = ProtectionStorageMask::HARDWARE;
+    /// let mut capabilities = Capabilities::new(Storage::Resident, hardware, 1, 4096);
+    /// let aes = CryptographicAlgorithm::Aes;
+    /// capabilities.cipher_macs = vec![CipherMac::cbc_mac(aes, None)];
+    /// let mut asked = CryptographicParameters::new()
+    ///     .cryptographic_algorithm(aes)
+    ///     .block_cipher_mode(BlockCipherMode::CbcMac);
+    /// assert!(capabilities.makes_cipher_mac(&asked));
+    /// asked.key_role_type = Some(KeyRoleType::Mac97973.into());
+    /// assert!(!capabilities.makes_cipher_mac(&asked));
+    /// ```
+    pub fn makes_cipher_mac(&self, parameters: &CryptographicParameters) -> bool {
+        self.cipher_macs.iter().any(|mac| {
+            parameters.cryptographic_algorithm == Some(mac.algorithm)
+                && parameters.block_cipher_mode == Some(mac.mode)
+                && parameters.key_role_type == mac.role
         })
     }
 

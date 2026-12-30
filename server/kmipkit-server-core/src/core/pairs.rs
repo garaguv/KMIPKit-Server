@@ -468,7 +468,7 @@ impl Core {
             format: brought.format,
             shell: Some(brought.shell),
         };
-        let leaves = facts.leaves();
+        let leaves = key_block::leaves(facts);
         let private = self.new_object(call, id, now, &asked.private, leaves, of_private, private);
         let public = self.new_object(call, public_id, now, &asked.public, true, of_public, public);
         Ok(vec![private, public])

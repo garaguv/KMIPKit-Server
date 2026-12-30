@@ -48,6 +48,15 @@ fn upper(c: char) -> bool {
     c.is_ascii_uppercase() || c.is_ascii_digit()
 }
 
+/// How far an *Exportability* lets a key go.
+fn reach(exportability: char) -> u8 {
+    match exportability {
+        'S' => 2,
+        'E' => 1,
+        _ => 0,
+    }
+}
+
 impl KeyBlockHeader {
     /// The header of a key that has no version, may be exported and has no optional
     /// block.
@@ -99,14 +108,38 @@ impl KeyBlockHeader {
             _ => &[],
         };
         let mode = self.mode_of_use == key.mode_of_use || halves.contains(&self.mode_of_use);
-        let narrower = |exportability| match exportability {
-            'S' => 2,
-            'E' => 1,
-            _ => 0,
-        };
         mode && self.usage == key.usage
             && self.version_number == key.version_number
-            && narrower(self.exportability) <= narrower(key.exportability)
+            && reach(self.exportability) <= reach(key.exportability)
+    }
+
+    /// Whether a key with this header is the one that was asked for with that one: with the
+    /// same usage, mode of use and version number, **and no more exportable**. It may
+    /// have more optional blocks: some backends add one, as that of the hash of a key of
+    /// HMAC. Those that were asked for are all there.
+    ///
+    /// A private key may be kept in a form with no place for its exportability. Then a
+    /// backend says `N` of it, which is what it can answer for.
+    ///
+    /// ```
+    /// use kmipkit_plugin::{KeyBlockHeader, OptionalBlock};
+    ///
+    /// let asked = KeyBlockHeader::new("M7", 'C');
+    /// let mut made = asked.clone();
+    /// made.optional = vec![OptionalBlock { id: "HM".to_owned(), data: "21".to_owned() }];
+    /// assert!(made.answers(&asked) && !asked.answers(&made));
+    /// made.exportability = 'N';
+    /// assert!(made.answers(&asked));
+    /// assert!(!KeyBlockHeader::new("M7", 'G').answers(&asked));
+    /// ```
+    pub fn answers(&self, asked: &KeyBlockHeader) -> bool {
+        let mut own = self.optional.iter();
+        self.usage == asked.usage
+            && self.mode_of_use == asked.mode_of_use
+            && self.version_number == asked.version_number
+            && reach(self.exportability) <= reach(asked.exportability)
+            // In their order, whatever is between them.
+            && asked.optional.iter().all(|block| own.any(|one| one == block))
     }
 
     /// The header as it is at the start of a key block: of this version and algorithm,
@@ -291,6 +324,9 @@ pub enum CheckMethod {
     Zeros,
     /// The CMAC of a block of zeros: what is done with AES.
     Cmac,
+    /// The HMAC of no data at all, with the hash the key is for: what is done with a key of
+    /// HMAC.
+    Hmac,
 }
 
 #[cfg(test)]

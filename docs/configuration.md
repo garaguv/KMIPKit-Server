@@ -218,6 +218,7 @@ hash:
 
 macs:
   cbc_mac: false
+  shortest_tag: 8
 
 random:
   max_bytes: 65536
@@ -1147,12 +1148,17 @@ backend makes them ([`signatures.md`](signatures.md#macs)).
 
 | Setting | Default | What it is |
 |---|---|---|
-| `cbc_mac` | `false` | Whether *MAC* and *MAC Verify* make a CBC-MAC (ISO 9797-1, algorithm 1; ISO 16609), with a key of AES or of 3DES. If not, one that asks for it is answered *Bad Cryptographic Parameters* |
+| `cbc_mac` | `false` | Whether *MAC* and *MAC Verify* make a CBC-MAC, with a key of AES or of 3DES: ISO 16609, and the algorithms 1 to 5 of ISO 9797-1, as far as the backend has them. If not, one that asks for it is answered *Bad Cryptographic Parameters* |
+| `shortest_tag` | 8 | The fewest bytes of a CMAC or of a CBC-MAC that a *Tag Length* may ask for. From 4 to 8 |
 
 > [!WARNING]
 > **With `cbc_mac: true`, whoever may ask for the CBC-MAC of texts of several lengths can make that of another
 > text**, with no key. Turn it on only for who has to speak with a program that knows no other, and where every text
 > has the same length, or begins with it. CMAC is the same with that mended.
+>
+> **With `shortest_tag: 4`, a MAC is guessed once in some four thousand million tries**, and nothing here counts
+> those of *MAC Verify*. NIST SP 800-38B, appendix A.2, asks to look at how many somebody may make. Programs of
+> payments use four bytes, and that is what it is for.
 
 ## `random`: what *RNG Retrieve* gives
 

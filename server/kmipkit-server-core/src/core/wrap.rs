@@ -803,12 +803,14 @@ fn came(
         }
     }
     match (&incoming.header, &facts.header) {
-        (Some(asked), said) if said.as_ref() != Some(asked) => {
+        (Some(asked), _) if !key_block::answers(facts, asked) => {
             return Err(backend(
                 "it says another key block of it than the one it has",
             ));
         }
-        (None, Some(header)) => key_block::agrees(given, header, &mut { facts.leaves() })?,
+        (None, Some(header)) => {
+            key_block::agrees(given, header, &mut { key_block::leaves(facts) })?
+        }
         (None, None) => {
             // Of what is as the backend keeps it, nothing was compared before.
             let of_a_block = key_block::asked(given, &mut true)?;
@@ -819,6 +821,19 @@ fn came(
         _ => {}
     }
     key_block::is_checked(given, facts)?;
+    // What comes as the backend keeps it may have been a key that was not to leave, and
+    // the object that said so is of another. So the word of the client is not enough.
+    let says = facts
+        .header
+        .as_ref()
+        .is_some_and(KeyBlockHeader::is_exportable);
+    let kept = incoming.asked.form == WrapForm::AsKept;
+    if kept && !says && first!(given, Extractable) == Some(true) {
+        return Err(wrong(
+            "a key that comes as its backend keeps it is Extractable only if its key block says \
+             that it is exported",
+        ));
+    }
 
     let algorithm = algorithm.ok_or_else(|| backend("it does not say its algorithm"))?;
     let shell = material::shell_of_a_new_key(incoming.class, algorithm, length);
@@ -847,6 +862,6 @@ fn came(
         format: Some(format.into()),
         shell,
         made,
-        leaves: facts.leaves(),
+        leaves: key_block::leaves(facts) && (says || !kept),
     })
 }

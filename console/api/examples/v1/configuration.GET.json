@@ -236,7 +236,8 @@
       "md5": false
     },
     "macs": {
-      "cbc_mac": false
+      "cbc_mac": false,
+      "shortest_tag": 8
     },
     "random": {
       "max_bytes": 65536

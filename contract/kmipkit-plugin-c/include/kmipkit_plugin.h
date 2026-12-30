@@ -394,6 +394,19 @@ typedef struct kmipkit_limit {
     uint32_t bytes;
 } kmipkit_limit;
 
+/* A MAC of a block cipher that you make and verify, in the words of the parameters of
+ * `mac`. Since the contract 0.5. */
+typedef struct kmipkit_cipher_mac {
+    /* KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_: the cipher, which is that of the key. */
+    uint32_t algorithm;
+    /* KMIPKIT_BLOCK_CIPHER_MODE_CMAC or KMIPKIT_BLOCK_CIPHER_MODE_CBC_MAC. */
+    uint32_t mode;
+    /* 0: a CMAC, or algorithm 1 of ISO/IEC 9797-1. For its algorithms 2 to 5, of
+     * the edition of 1999, KMIPKIT_KEY_ROLE_TYPE_MAC97972 to
+     * KMIPKIT_KEY_ROLE_TYPE_MAC97975. */
+    uint32_t role;
+} kmipkit_cipher_mac;
+
 /* What the backend can do. It is asked once, after `open`, and must be the same
  * each time the same settings are opened. */
 struct kmipkit_capabilities {
@@ -450,6 +463,9 @@ struct kmipkit_capabilities {
     /* Whether your keys have what a key block says of them, and are used by it.
      * False: you are given no `header`. */
     bool headers;
+    /* The MACs of a block cipher that you make. You are asked for no other. */
+    const kmipkit_cipher_mac *cipher_macs;
+    size_t cipher_macs_count;
 };
 
 /* --- Keys ------------------------------------------------------------------ */
@@ -499,7 +515,9 @@ enum {
     /* The key encrypts a block of zeros. */
     KMIPKIT_CHECK_ZEROS = 1,
     /* The CMAC of a block of zeros. */
-    KMIPKIT_CHECK_CMAC = 2
+    KMIPKIT_CHECK_CMAC = 2,
+    /* The HMAC of no data, with the hash the key is for. */
+    KMIPKIT_CHECK_HMAC = 3
 };
 
 /* What to create, or to keep. */
@@ -510,7 +528,9 @@ typedef struct kmipkit_new_key {
     kmipkit_key_spec spec;
     /* What it may be used for: bits of KMIPKIT_CRYPTOGRAPHIC_USAGE_MASK_ */
     uint32_t usage;
-    /* False: you must never give the material of this key. */
+    /* False: you must never give the material of this key. In `unwrap_key` with
+     * KMIPKIT_WRAP_AS_KEPT, true does not make a key leave: it leaves only if what is
+     * kept says so. */
     bool extractable;
     /* What to keep, in `import_key`. Null in the others. */
     const kmipkit_material *material;
@@ -548,7 +568,9 @@ struct kmipkit_facts {
     /* Whether you would give it wrapped by another key. Since the contract 0.5, as
      * those below. */
     bool wrappable;
-    /* What the key block of the key says of it. Null: it has none. */
+    /* What the key block of the key says of it: what you were asked for. You may
+     * add an optional block to it, and say that the key is less exportable: "N" of a
+     * private key, if you have no place for it. Null: it has none. */
     const kmipkit_key_block_header *header;
     /* Its check value, and how it was made: KMIPKIT_CHECK_. 0: you give none. */
     uint32_t check_method;
@@ -682,6 +704,8 @@ typedef struct kmipkit_mac {
     /* KMIPKIT_STEP_ */
     uint32_t step;
     kmipkit_bytes stream;
+    /* With a `block_cipher_mode`, a MAC of `cipher_macs`: the `key_role_type` says
+     * which of ISO/IEC 9797-1. The `tag_length` cuts it. */
     const kmipkit_parameters *parameters;
     kmipkit_bytes data;
     /* In `verify_mac`, with the last piece. Compare it in constant time. */

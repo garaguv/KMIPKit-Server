@@ -4,7 +4,9 @@
 mod common;
 
 use kmipkit_plugin::kmipkit::protocol::attributes::CryptographicParameters;
-use kmipkit_plugin::kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, PaddingMethod};
+use kmipkit_plugin::kmipkit::spec::{
+    BlockCipherMode, CryptographicAlgorithm, KeyRoleType, PaddingMethod,
+};
 use kmipkit_plugin::{
     BackendError, CreateKey, ErrorKind, ImportKey, KeyClass, KeySpec, Mac, Material, Step,
     StreamRef, VerifyMac,
@@ -383,9 +385,17 @@ fn what_is_no_mac_of_a_cipher_is_refused() {
     let hmac = import(&*backend, &name, HmacSha256, 256, &[7; 32]).key;
     let cmac = of_a_cipher(Aes, BlockCipherMode::Cmac);
     let (bad, unsupported) = (ErrorKind::BadParameters, ErrorKind::UnsupportedParameters);
+    let mut another = of_a_cipher(Aes, BlockCipherMode::CbcMac);
+    another.key_role_type = Some(KeyRoleType::Mac97973.into());
     for (key, parameters, reason) in [
         (&aes, of_a_cipher(TripleDes, BlockCipherMode::Cmac), bad),
-        (&aes, of_a_cipher(HmacSha256, BlockCipherMode::Cmac), bad),
+        (
+            &aes,
+            of_a_cipher(HmacSha256, BlockCipherMode::Cmac),
+            unsupported,
+        ),
+        // Another of ISO 9797-1: never algorithm 1 in its place.
+        (&aes, another, unsupported),
         (&aes, of_a_cipher(Aes, BlockCipherMode::Gcm), unsupported),
         (&aes, cmac.clone().tag_length(17), bad),
         (&aes, cmac.clone().tag_length(0), bad),

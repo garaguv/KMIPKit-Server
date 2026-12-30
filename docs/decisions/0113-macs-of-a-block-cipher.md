@@ -1,7 +1,8 @@
 # 0113. MACs of a block cipher: CMAC and CBC-MAC
 
 **Status:** Accepted · 2026-12-30. It changes one of the alternatives that
-[decision 0034](0034-macs.md) rejected.
+[decision 0034](0034-macs.md) rejected. [0114](0114-what-contract-0-5-lacked.md) does what it leaves "for another version", and
+lets the operator have MACs of four bytes.
 
 ## Context
 

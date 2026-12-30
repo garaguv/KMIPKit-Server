@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use kmipkit::Secret;
 use kmipkit::protocol::Enumerated;
+use kmipkit::protocol::attributes::CryptographicParameters;
 use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Tag};
 
 use crate::backend::Backend;
@@ -48,6 +49,9 @@ use crate::types::{
 /// - **What a key block says of a key, to a backend whose keys have none**
 ///   ([`Capabilities::headers`]), answers `UnsupportedParameters` too: it would make
 ///   a key for anything.
+/// - **A MAC of a block cipher that is not declared** ([`Capabilities::cipher_macs`])
+///   answers `UnsupportedParameters`: a backend that passed over what it does not know
+///   would make another MAC.
 /// - **A piece that is not what its step says** answers
 ///   [`BadParameters`](ErrorKind::BadParameters): a digest comes whole, and
 ///   the signature or the MAC to verify comes with the last piece.
@@ -154,6 +158,19 @@ impl Checked {
             return Err(BackendError::new(ErrorKind::BadParameters, why));
         }
         Ok(())
+    }
+
+    /// Whether the backend makes the MAC that is asked for, if it is of a block cipher.
+    fn makes_mac(&self, parameters: &CryptographicParameters) -> Result<(), BackendError> {
+        match parameters.block_cipher_mode.is_none()
+            || self.capabilities.makes_cipher_mac(parameters)
+        {
+            true => Ok(()),
+            false => Err(BackendError::new(
+                ErrorKind::UnsupportedParameters,
+                "the backend does not declare this MAC of a block cipher",
+            )),
+        }
     }
 
     /// Whether the backend keeps an attribute other than the state.
@@ -432,6 +449,7 @@ impl Backend for Checked {
         self.declared(ctx, Call::Mac, "mac")?;
         let request = req.data.len();
         self.fits(Call::Mac, request, ErrorKind::NoSpace, "the request")?;
+        self.makes_mac(req.parameters)?;
         let maced = self.backend.mac(ctx, id, key, req)?;
         answered(&req.step, maced.mac.is_some(), maced.stream.as_ref())?;
         Ok(maced)
@@ -447,6 +465,7 @@ impl Backend for Checked {
         self.declared(ctx, Call::VerifyMac, "verify_mac")?;
         let request = req.data.len();
         self.fits(Call::VerifyMac, request, ErrorKind::NoSpace, "the request")?;
+        self.makes_mac(req.parameters)?;
         proof_fits(&req.step, req.mac)?;
         let verified = self.backend.verify_mac(ctx, id, key, req)?;
         answered(
@@ -556,12 +575,12 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
 
-    use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name};
+    use kmipkit::protocol::attributes::{Attribute, Name};
     use kmipkit::spec::{CryptographicUsageMask, ProtectionStorageMask};
 
     use super::*;
     use crate::types::{
-        Feature, KeyClass, KeySpec, RequestId, Storage, Support, UnwrapWith, WrapWith,
+        CipherMac, Feature, KeyClass, KeySpec, RequestId, Storage, Support, UnwrapWith, WrapWith,
     };
 
     /// A backend that answers every call, and counts the calls it gets.
@@ -1387,6 +1406,34 @@ mod tests {
         let unsupported = Some(ErrorKind::UnsupportedParameters);
         assert_eq!(kinds(false, "P0"), ([unsupported; 4], 0));
         assert_eq!(kinds(true, "P"), ([Some(ErrorKind::BadParameters); 4], 0));
+    }
+
+    #[test]
+    fn a_mac_of_a_block_cipher_is_asked_only_if_it_is_declared() {
+        let (id, key) = (ObjectId("id".to_owned()), KeyRef(vec![1]));
+        let aes = CryptographicAlgorithm::Aes;
+        let mut capabilities = everything_declared();
+        capabilities.cipher_macs = vec![CipherMac::cmac(aes)];
+        let (backend, calls) = wrap(capabilities, 8);
+        let of = |mode| {
+            CryptographicParameters::new()
+                .cryptographic_algorithm(aes)
+                .block_cipher_mode(mode)
+        };
+        for (parameters, expected) in [
+            (of(BlockCipherMode::Cmac), None),
+            (
+                of(BlockCipherMode::CbcMac),
+                Some(ErrorKind::UnsupportedParameters),
+            ),
+        ] {
+            let made = backend.mac(&context(&[]), &id, &key, &Mac::new(&parameters, b"data"));
+            assert_eq!(made.err().map(|error| error.kind), expected);
+            let request = VerifyMac::new(&parameters, b"data", b"mac");
+            let verified = backend.verify_mac(&context(&[]), &id, &key, &request);
+            assert_eq!(verified.err().map(|error| error.kind), expected);
+        }
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
     }
 
     #[test]

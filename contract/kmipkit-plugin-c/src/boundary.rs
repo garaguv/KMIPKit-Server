@@ -27,12 +27,12 @@ use ::kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicPa
 use ::kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
 use ::kmipkit_plugin::{
     AttributeChange, Backend, BackendError, CONTRACT, Call, Capabilities, CheckMethod, CheckValue,
-    Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate,
-    DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
-    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
-    LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId, OptionalBlock, PluginInfo,
-    Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
-    Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
+    CipherMac, Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor,
+    Decapsulate, DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature,
+    Found, Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec,
+    Listing, LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId, OptionalBlock,
+    PluginInfo, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey,
+    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped,
 };
 use kmipkit_plugin_grpc::{MOST_ENTRIES, ROOM, proto};
 use libloading::os::unix;
@@ -171,6 +171,11 @@ of_the_header! {
         call: u32,
         bytes: u32,
     }
+    struct kmipkit_cipher_mac {
+        algorithm: u32,
+        mode: u32,
+        role: u32,
+    }
     struct kmipkit_capabilities {
         size: usize,
         understands: *const Text,
@@ -200,6 +205,8 @@ of_the_header! {
         unwraps: *const u32,
         unwraps_count: usize,
         headers: u8,
+        cipher_macs: *const kmipkit_cipher_mac,
+        cipher_macs_count: usize,
     }
     struct kmipkit_material {
         size: usize,
@@ -423,7 +430,7 @@ const CALLS: [Call; 17] = [
     Call::UnwrapKey,
 ];
 const WRAPS: [WrapForm; 3] = [WrapForm::KeyBlock, WrapForm::Rsa, WrapForm::AsKept];
-const CHECKS: [CheckMethod; 2] = [CheckMethod::Zeros, CheckMethod::Cmac];
+const CHECKS: [CheckMethod; 3] = [CheckMethod::Zeros, CheckMethod::Cmac, CheckMethod::Hmac];
 
 fn of<T: Copy>(table: &[T], number: u32) -> Option<T> {
     table.get((number as usize).checked_sub(1)?).copied()
@@ -978,6 +985,14 @@ unsafe fn read_capabilities(given: *const kmipkit_capabilities) -> Read<Capabili
     capabilities.wraps = forms(given.wraps, given.wraps_count, "wraps")?;
     capabilities.unwraps = forms(given.unwraps, given.unwraps_count, "unwraps")?;
     capabilities.headers = truth(given.headers, "headers")?;
+    // SAFETY: as above.
+    for mac in unsafe { list(given.cipher_macs, given.cipher_macs_count, "cipher_macs") }? {
+        capabilities.cipher_macs.push(CipherMac {
+            algorithm: needed(enumerated(mac.algorithm), "cipher_macs.algorithm")?,
+            mode: needed(enumerated(mac.mode), "cipher_macs.mode")?,
+            role: enumerated(mac.role),
+        });
+    }
     Ok(capabilities)
 }
 

@@ -653,11 +653,17 @@ fn hash() -> Setting {
 fn macs() -> Setting {
     block("macs", "What MAC and MAC Verify make, besides HMAC and CMAC.", vec![
         flag("cbc_mac", "Whether they make a CBC-MAC.", false)
-            .more("ISO 9797-1, algorithm 1, and ISO 16609, with a key of AES or of 3DES. For a \
-                   client that speaks with one that knows no other.")
+            .more("ISO 9797-1, algorithms 1 to 5, and ISO 16609, with a key of AES or of 3DES: \
+                   those that the backend has. For a client that speaks with one that knows no \
+                   other.")
             .warning("With `true`, whoever may ask for the CBC-MAC of texts of several lengths can \
                       make that of another text. Only where every text has the same length, or \
                       begins with it."),
+        count("shortest_tag", "The fewest bytes of a CMAC or of a CBC-MAC that is cut short.", 8, 8)
+            .with("minimum", 4)
+            .more("Programs of payments use 4.")
+            .warning("One of 4 bytes is guessed once in some four thousand million tries, and \
+                      nothing here counts the tries of MAC Verify."),
     ])
         .title("What makes a MAC")
         .page("#macs-what-makes-a-mac")

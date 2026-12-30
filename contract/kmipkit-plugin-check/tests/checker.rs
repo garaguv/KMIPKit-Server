@@ -599,6 +599,26 @@ const FAULTS: &[(Fault, u8, &str)] = &[
         "a check value that is not its own",
     ),
     (Fault::WrapsInNoForm, 21, "the two must agree"),
+    (
+        Fault::LosesAnOptionalBlock,
+        21,
+        "a key with an optional block whose key block says",
+    ),
+    (Fault::ExportsMoreThanAsked, 21, "and its facts say"),
+    (Fault::FreesWhatIsKept, 21, "makes a key that leaves"),
+    (
+        Fault::WrongHmacCheckValue,
+        21,
+        "a key of HMAC-SHA256 is not its own",
+    ),
+    (Fault::IgnoresWhichMac, 13, "gives another MAC"),
+    (Fault::LacksADeclaredMac, 13, "which is declared, failed"),
+    (
+        Fault::IgnoresTheTagLength,
+        13,
+        "does not give the first four bytes",
+    ),
+    (Fault::VerifiesAShorterMac, 13, "half a MAC is not valid"),
 ];
 
 /// Each way of being wrong is caught by its check, and by no other.
@@ -798,6 +818,7 @@ impl Backend for Coarse {
         capabilities.supports = calls.into_iter().map(Support::new).collect();
         (capabilities.wraps, capabilities.unwraps) = (Vec::new(), Vec::new());
         capabilities.headers = false;
+        capabilities.cipher_macs.clear();
         capabilities.labels = false;
         capabilities.listing = Listing::No;
         capabilities

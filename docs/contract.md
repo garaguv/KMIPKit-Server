@@ -382,8 +382,11 @@ an HMAC with a key that says it is of AES.
 
 - **A CMAC and a CBC-MAC have a *Block Cipher Mode***, `CMAC` or `CBC-MAC`, and then the *Cryptographic
   Algorithm* is the cipher, that of the key. A CBC-MAC always has a *Padding Method*, `None` or
-  `Zeros`. *Tag Length* asks for the first bytes alone. If you do not make them, answer
-  `UnsupportedParameters`.
+  `Zeros`. *Tag Length* asks for the first bytes alone, four or more.
+- **List in `cipher_macs` those that you make**, each with its cipher, its mode and its *Key Role Type*: the
+  server asks for no other. A CBC-MAC with none is algorithm 1 of ISO/IEC 9797-1, and `MAC97972` to
+  `MAC97975` are its algorithms 2 to 5, in the numbers of 1999. A parameter that you do not apply
+  is `UnsupportedParameters`.
 - **A wrong MAC is an answer, not an error**, whatever its length.
 - **Compare in constant time.** A comparison that stops at the first
   different byte tells an attacker how much of a MAC is right.
@@ -445,11 +448,16 @@ forms, and `wraps` and `unwraps` say which you have.
 - **If you set `headers`, a new key may be asked for with one**, in `CreateKey::header` and
   `ImportKey::header`. Make the key say that and nothing else, or refuse: the server does not keep a
   key that says another thing. The facts of a key say its header from then on.
+- **You may add an optional block of your own, and say that the key is less exportable**
+  (`KeyBlockHeader::answers`). If a form that you keep has no place for the exportability, as that of a private
+  key, answer `N`.
 - **`Wrapped::header` is that of the block you made**, not that of the facts. If your backend turns
   round what the key does, so that whoever gets it does the other half, say it there. The server
   gives nothing whose header says more than the key has (`gives_no_more_than`).
 - **`false` in `extractable`, or `N` in the exportability**: `NotExtractable`, with `KeyBlock` and
   with `Rsa`. With `AsKept` it is given.
+- **With `AsKept`, what is kept says whether the key leaves**, and not `extractable`: true does not free a key
+  that was made to stay. If what you keep does not say it, the key stays.
 - **A wrapped key that does not open has one answer**: `CryptoFailure`, with the same words
   whatever was wrong. Do not say that the MAC was good and the rest was not.
 - **What the request says of the key is what the key is**, or `BadParameters`, and nothing is kept:
@@ -653,13 +661,15 @@ compiled with.
 
 ### What 0.5 brought
 
-[Decision 0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md) has the reasons.
+Decisions [0110](decisions/0110-contract-0-5-and-keys-that-leave-wrapped.md) and
+[0114](decisions/0114-what-contract-0-5-lacked.md) have the reasons.
 
 | What | Where |
 |---|---|
 | Keys that leave and come wrapped | `wrap_key`, `unwrap_key`, `wraps`, `unwraps` and `KeyFacts::wrappable`: [above](#keys-that-leave-and-come-wrapped) |
 | What a key block says of its key | `KeyBlockHeader`, in `CreateKey`, `ImportKey` and `KeyFacts`, and `headers` |
 | The check value of a key | `KeyFacts::check_value` |
+| The MACs of a block cipher | `cipher_macs`, and what the parameters of `mac` say: [above](#macs) |
 
 **To take a plugin from 0.4 to 0.5**, compile it with the new package. No call it wrote has changed,
 and what it does not write answers `NotSupported`. If its keys leave wrapped and never in the clear,

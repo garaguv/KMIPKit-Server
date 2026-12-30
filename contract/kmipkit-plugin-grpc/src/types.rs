@@ -8,13 +8,13 @@ use kmipkit_plugin::kmipkit::protocol::attributes::{Attribute, CryptographicPara
 use kmipkit_plugin::kmipkit::spec::{Enumeration, Mask, Tag};
 use kmipkit_plugin::kmipkit::ttlv;
 use kmipkit_plugin::{
-    AttributeChange, BackendError, Call, Capabilities, CheckMethod, CheckValue, Client, Config,
-    Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate, DestroyKind,
-    Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found, Health, ImportKey,
-    KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing, LoadedLibrary, Mac,
-    Maced, Material, MaterialForm, Oaep, ObjectId, OptionalBlock, PluginInfo, RequestId, Sign,
-    Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey, UnwrapWith,
-    Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, kmipkit,
+    AttributeChange, BackendError, Call, Capabilities, CheckMethod, CheckValue, CipherMac, Client,
+    Config, Context, ContractVersion, CreateKey, Created, Crypt, Crypted, Cursor, Decapsulate,
+    DestroyKind, Destroyed, Direction, Encapsulate, Encapsulated, ErrorKind, Feature, Found,
+    Health, ImportKey, KeyBlockHeader, KeyClass, KeyFacts, KeyPage, KeyRef, KeySpec, Listing,
+    LoadedLibrary, Mac, Maced, Material, MaterialForm, Oaep, ObjectId, OptionalBlock, PluginInfo,
+    RequestId, Sign, Signed, StateChange, Step, Storage, StreamRef, Support, ToSign, UnwrapKey,
+    UnwrapWith, Verified, Verify, VerifyMac, WrapForm, WrapKey, WrapWith, Wrapped, kmipkit,
 };
 
 use crate::{
@@ -111,7 +111,7 @@ numbered! {
         Verify Mac VerifyMac Encapsulate Decapsulate WrapKey UnwrapKey
     }
     WrapForm { KeyBlock Rsa AsKept }
-    CheckMethod { Zeros Cmac }
+    CheckMethod { Zeros Cmac Hmac }
 }
 
 fn read_number<T: Numbered>(number: Option<i32>, field: &str) -> Result<T> {
@@ -385,6 +385,7 @@ impl Carried for Capabilities {
             wraps: write_numbers(&self.wraps)?,
             unwraps: write_numbers(&self.unwraps)?,
             headers: self.headers.then_some(true),
+            cipher_macs: write_all(self.cipher_macs)?,
         })
     }
     fn read(message: proto::Capabilities) -> Result<Self> {
@@ -410,7 +411,26 @@ impl Carried for Capabilities {
         capabilities.unwraps = read_numbers(message.unwraps)?;
         // A plugin of 0.4 does not say it, and has not.
         capabilities.headers = message.headers.unwrap_or(false);
+        capabilities.cipher_macs = read_all(message.cipher_macs)?;
         Ok(capabilities)
+    }
+}
+
+impl Carried for CipherMac {
+    type Message = proto::CipherMac;
+    fn write(self) -> Result<proto::CipherMac> {
+        Ok(proto::CipherMac {
+            algorithm: Some(self.algorithm.value()),
+            mode: Some(self.mode.value()),
+            role: value(self.role),
+        })
+    }
+    fn read(message: proto::CipherMac) -> Result<Self> {
+        Ok(CipherMac {
+            algorithm: Enumerated::from_value(need(message.algorithm, "CipherMac.algorithm")?),
+            mode: Enumerated::from_value(need(message.mode, "CipherMac.mode")?),
+            role: enumerated(message.role),
+        })
     }
 }
 

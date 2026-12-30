@@ -133,6 +133,7 @@ fn method(name: &str) -> Option<CheckMethod> {
     match name {
         "Zeros" => Some(CheckMethod::Zeros),
         "CMAC" => Some(CheckMethod::Cmac),
+        "HMAC" => Some(CheckMethod::Hmac),
         _ => None,
     }
 }
@@ -141,6 +142,7 @@ fn method_name(method: CheckMethod) -> Option<&'static str> {
     match method {
         CheckMethod::Zeros => Some("Zeros"),
         CheckMethod::Cmac => Some("CMAC"),
+        CheckMethod::Hmac => Some("HMAC"),
         _ => None,
     }
 }
@@ -357,6 +359,13 @@ pub(super) fn asked(
         header.optional = blocks.optional;
     }
     let said = text(given, &names::EXPORTABILITY).and_then(|said| said.chars().next());
+    // The block would go on saying it wherever the key went as the backend keeps it, and it
+    // is what is believed when it comes back.
+    if said.is_some_and(|said| said != 'N') && first!(given, Extractable) == Some(false) {
+        return Err(wrong(
+            "a key that is not Extractable has the Exportability N",
+        ));
+    }
     header.exportability = said.unwrap_or(if *extractable { 'E' } else { 'N' });
     stays(given, &header, extractable)?;
     fits(given, &header)?;
@@ -437,15 +446,29 @@ pub(super) fn of_the_facts(facts: &KeyFacts) -> Result<Vec<Given>, &'static str>
 }
 
 /// What a new key has by what the backend says of its key block, which is the one it was
-/// asked for.
+/// asked for: that one, with an optional block more or less exportable
+/// ([`KeyBlockHeader::answers`]).
 pub(super) fn made(
     asked: Option<&KeyBlockHeader>,
     facts: &KeyFacts,
 ) -> Result<Vec<Given>, &'static str> {
-    if asked.is_some() && facts.header.as_ref() != asked {
+    if asked.is_some_and(|asked| !answers(facts, asked)) {
         return Err("it made a key whose key block says another thing than the client");
     }
     of_the_facts(facts)
+}
+
+/// Whether what a backend says of the key block of a key is what it was asked for.
+pub(super) fn answers(facts: &KeyFacts, asked: &KeyBlockHeader) -> bool {
+    let said = facts.header.as_ref();
+    said.is_some_and(|said| said.answers(asked))
+}
+
+/// Whether a key may leave for somebody else: what *Extractable* says of it. Not if its key
+/// block says that it is never exported, whatever else the backend says.
+pub(super) fn leaves(facts: &KeyFacts) -> bool {
+    let header = facts.header.as_ref();
+    facts.leaves() && header.is_none_or(KeyBlockHeader::is_exportable)
 }
 
 /// What a key that came in the clear has from its backend. What is wrong with what the
@@ -558,18 +581,45 @@ pub(super) fn allows(kept: &[Given], what: Use) -> Result<(), Refusal> {
     ))
 }
 
+/// The *Key Role Type* of a key of a MAC by the usage of its key block: KMIP has one for those
+/// of ISO 9797-1.
+fn role_of(usage: &str) -> Option<Role> {
+    match usage {
+        "M2" => Some(Role::Mac97972),
+        "M3" => Some(Role::Mac97973),
+        "M4" => Some(Role::Mac97974),
+        "M5" => Some(Role::Mac97975),
+        _ => None,
+    }
+}
+
+/// The parameters of a MAC, with what the key block of the key says and they do not: which
+/// one of ISO 9797-1 a CBC-MAC is.
+pub(super) fn which_mac(kept: &[Given], said: &CryptographicParameters) -> CryptographicParameters {
+    let mut said = said.clone();
+    if said.block_cipher_mode == Some(BlockCipherMode::CbcMac.into())
+        && said.key_role_type.is_none()
+    {
+        let role = of(kept).and_then(|header| role_of(&header.usage));
+        said.key_role_type = role.map(Into::into);
+    }
+    said
+}
+
 /// Whether a key makes this MAC by what its key block says: each usage of a MAC is of one
 /// algorithm, whatever the request asks for. `mac` is settled (the module `signing`).
 pub(super) fn makes(kept: &[Given], mac: &CryptographicParameters) -> Result<(), Refusal> {
     let Some(header) = of(kept) else {
         return Ok(());
     };
+    let is = |mode: BlockCipherMode| mac.block_cipher_mode == Some(mode.into());
+    let role = mac.key_role_type.and_then(Enumerated::known);
     let of_the_usage = match header.usage.as_str() {
         // ISO 16609, and algorithm 1 of ISO 9797-1.
-        "M0" | "M1" => mac.block_cipher_mode == Some(BlockCipherMode::CbcMac.into()),
-        "M6" => mac.block_cipher_mode == Some(BlockCipherMode::Cmac.into()),
+        "M0" | "M1" => is(BlockCipherMode::CbcMac) && role.is_none(),
+        "M6" => is(BlockCipherMode::Cmac),
         "M7" => mac.block_cipher_mode.is_none(),
-        _ => false,
+        usage => role.is_some() && role == role_of(usage),
     };
     match of_the_usage {
         true => Ok(()),
@@ -669,6 +719,7 @@ mod tests {
             (names::EXPORTABILITY, "S", ["X", "e", ""]),
             (names::OPTIONAL_BLOCKS, "KS0800AA", ["KS", "KS0900AA", "é"]),
             (names::CHECK_METHOD, "CMAC", ["cmac", "", "Zero"]),
+            (names::CHECK_METHOD, "HMAC", ["HMAC-SHA256", "hmac", "MAC"]),
         ] {
             assert!(!bad(&which, Value::TextString(good.to_owned())), "{good}");
             for wrong in wrong {
@@ -714,6 +765,14 @@ mod tests {
         ];
         asked(&given, &mut extractable).unwrap();
         assert!(!extractable);
+        let further = [
+            text(&names::KEY_USAGE, "D0"),
+            text(&names::EXPORTABILITY, "S"),
+            mask(both),
+            Given::Extractable(false),
+        ];
+        assert!(asked(&further, &mut false).is_err());
+        assert!(asked(&further[..3], &mut true).is_ok());
         let contradicts = [&given[..], &[Given::Extractable(true)]].concat();
         assert!(asked(&contradicts, &mut true).is_err());
         assert!(asked(&given[1..], &mut true).is_err());
@@ -810,7 +869,7 @@ mod tests {
         for (usage, expected) in [
             ("M0", [false, true, false]),
             ("M1", [false, true, false]),
-            ("M3", [false; 3]),
+            ("M8", [false; 3]),
             ("M6", [true, false, false]),
             ("M7", [false, false, true]),
         ] {
@@ -824,6 +883,19 @@ mod tests {
             assert_eq!(made, expected, "{usage}");
         }
         assert!(makes(&[], &hmac).is_ok());
+
+        // Which one of ISO 9797-1, if the request does not say it.
+        let cbc = by(BlockCipherMode::CbcMac);
+        let third = said(&KeyBlockHeader::new("M3", 'C'));
+        let filled = which_mac(&third, &cbc);
+        assert_eq!(filled.key_role_type, Some(Role::Mac97973.into()));
+        assert!(makes(&third, &filled).is_ok() && makes(&third, &cbc).is_err());
+        let mut other = cbc.clone();
+        other.key_role_type = Some(Role::Mac97975.into());
+        assert_eq!(which_mac(&third, &other), other);
+        assert!(makes(&third, &other).is_err());
+        assert_eq!(which_mac(&[], &cbc), cbc);
+        assert_eq!(which_mac(&third, &hmac), hmac);
     }
 
     /// The two of a signature, and the bit of certificates.

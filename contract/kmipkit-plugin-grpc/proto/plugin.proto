@@ -326,6 +326,19 @@ message Capabilities {
   repeated WrapForm unwraps = 17;
   // Whether its keys have what a key block says of them. Absent: they do not.
   optional bool headers = 18;
+  // The MACs of a block cipher that it makes and verifies. None: none.
+  repeated CipherMac cipher_macs = 19;
+}
+
+// A MAC of a block cipher, in the words of the parameters of a MAC. Since 0.5.
+message CipherMac {
+  // The KMIP Cryptographic Algorithm: the cipher.
+  optional uint32 algorithm = 1;
+  // The KMIP Block Cipher Mode: CMAC or CBC-MAC.
+  optional uint32 mode = 2;
+  // The KMIP Key Role Type: which one of ISO/IEC 9797-1. Absent: a CMAC, or
+  // algorithm 1.
+  optional uint32 role = 3;
 }
 
 // How a key is wrapped. Since 0.5.
@@ -583,6 +596,8 @@ enum CheckMethod {
   CHECK_METHOD_ZEROS = 1;
   // The CMAC of a block of zeros.
   CHECK_METHOD_CMAC = 2;
+  // The HMAC of no data.
+  CHECK_METHOD_HMAC = 3;
 }
 
 // A KMIP Digest.

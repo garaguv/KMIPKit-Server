@@ -1,12 +1,15 @@
 //! *MAC* and *MAC Verify* through the door, on a real catalogue and the
-//! fake backend, which makes HMAC-SHA256: which key may be used, what each
+//! fake backend, which makes HMAC-SHA256, a CMAC and two of ISO 9797-1: which key may be used, what each
 //! refusal is called, long data, and what is written of it.
 
 use kmipkit::protocol::attributes::{CryptographicParameters, UsageLimits};
+use kmipkit::protocol::objects::KeyBlock;
 use kmipkit::protocol::operations::{MacRequest, MacResponse, MacVerifyRequest, MacVerifyResponse};
-use kmipkit::spec::{UsageLimitsUnit, ValidityIndicator};
+use kmipkit::spec::{BlockCipherMode, KeyRoleType, UsageLimitsUnit, ValidityIndicator};
 
 mod lab;
+use lab::makings::COME;
+use lab::wrapping::{made_with, text};
 use lab::*;
 
 const V: Version = Version::V2_1;
@@ -342,4 +345,117 @@ fn a_backend_that_makes_no_mac_does_not_offer_it() {
     assert!(lab.core.list().contains(&Operation::MacVerify));
     let refused = lab.mac(&mac("any", DATA));
     assert_eq!(refused, Err(ResultReason::OperationNotSupported));
+}
+
+/// Each usage of a MAC is of one algorithm, and the mask has a word for all of them.
+#[test]
+fn a_key_makes_the_mac_that_its_key_block_says() {
+    let settings = Settings {
+        cbc_mac: true,
+        ..Settings::default()
+    };
+    let lab = Lab::with(FakePlugin::new(), settings);
+    let macs = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
+    let by = |mode| CryptographicParameters::new().block_cipher_mode(mode);
+    let hmac =
+        CryptographicParameters::new().cryptographic_algorithm(CryptographicAlgorithm::HmacSha256);
+    let (cmac, cbc) = (by(BlockCipherMode::Cmac), by(BlockCipherMode::CbcMac));
+    let bad = Err(ResultReason::BadCryptographicParameters);
+    for (usage, expected) in [
+        ("M0", [bad, Ok(()), bad]),
+        ("M1", [bad, Ok(()), bad]),
+        ("M6", [Ok(()), bad, bad]),
+        ("M7", [bad, bad, Ok(())]),
+        // The backend makes this one with a key of 3DES.
+        ("M3", [bad; 3]),
+        ("M8", [bad; 3]),
+        // Of the values of a card: they are no MAC of data.
+        (
+            "C0",
+            [Err(ResultReason::IncompatibleCryptographicUsageMask); 3],
+        ),
+        (
+            "V2",
+            [Err(ResultReason::IncompatibleCryptographicUsageMask); 3],
+        ),
+    ] {
+        let key = made_with(&lab, 256, macs, vec![text("KeyUsage", usage)]).unwrap();
+        for version in Version::ALL {
+            let made = [&cmac, &cbc, &hmac].map(|how| {
+                let request = MacRequest {
+                    unique_identifier: Some(Identifier::Id(key.clone())),
+                    cryptographic_parameters: Some(how.clone()),
+                    data: Some(vec![7; 32].into()),
+                    ..MacRequest::default()
+                };
+                let item = RequestBatchItem::new(Operation::Mac, request.encode(version).unwrap());
+                lab.one("lab", version, item).map(drop)
+            });
+            assert_eq!(made, expected, "{usage} in {version}");
+        }
+    }
+    lab.settled();
+}
+
+/// The third algorithm of ISO 9797-1, cut to four bytes: by its role or by the key block of
+/// its key, with a backend that has it and an operator that lets it.
+#[test]
+fn a_retail_mac_is_asked_by_its_role_or_by_its_key() {
+    let settings = |cbc_mac, shortest_tag| Settings {
+        cbc_mac,
+        shortest_tag,
+        ..Settings::default()
+    };
+    let key = |lab: &Lab, more: Vec<Attribute>| {
+        let macs = CryptographicUsageMask::MAC_GENERATE | CryptographicUsageMask::MAC_VERIFY;
+        let bytes = openssl::bn::BigNum::from_hex_str("7CA110454A1A6E570131D9619DC1376E");
+        let block = KeyBlock::new(KeyFormatType::Raw, bytes.unwrap().to_vec())
+            .cryptographic_algorithm(CryptographicAlgorithm::TripleDes)
+            .cryptographic_length(112);
+        let own = vec![
+            Attribute::CryptographicUsageMask(macs),
+            Attribute::ActivationDate(COME),
+        ];
+        let object = ManagedObject::SymmetricKey(block);
+        lab.register(V, &object, [own, more].concat()).unwrap()
+    };
+    let cbc = CryptographicParameters::new().block_cipher_mode(BlockCipherMode::CbcMac);
+    let mut third = cbc.clone();
+    third.key_role_type = Some(KeyRoleType::Mac97973.into());
+    // That of the tests of Bouncy Castle, `ISO9797Alg3MacTest`.
+    let data = b"Hello World !!!!";
+    let right = [0xF0, 0x9B, 0x85, 0x62, 0x13, 0xBA, 0xB8, 0x3B];
+    let ask = |id: &str, how: &CryptographicParameters| MacRequest {
+        cryptographic_parameters: Some(how.clone()),
+        ..mac(id, data)
+    };
+
+    let lab = Lab::with(FakePlugin::new(), settings(true, 4));
+    let (plain, of_a_block) = (key(&lab, vec![]), key(&lab, vec![text("KeyUsage", "M3")]));
+    for (id, how) in [(&plain, &third), (&of_a_block, &third), (&of_a_block, &cbc)] {
+        assert_eq!(lab.mac(&ask(id, how)), Ok(right.to_vec()), "{how:?}");
+        let mut short = how.clone();
+        short.tag_length = Some(4);
+        assert_eq!(lab.mac(&ask(id, &short)), Ok(right[..4].to_vec()));
+        let request = MacVerifyRequest {
+            cryptographic_parameters: Some(short),
+            ..verify(id, data, &right[..4])
+        };
+        assert_eq!(lab.verify(&request), Ok(true));
+    }
+    let bad = Err(ResultReason::BadCryptographicParameters);
+    // Algorithm 1 is another, which this backend has not with 3DES; and so is the fifth.
+    let mut fifth = cbc.clone();
+    fifth.key_role_type = Some(KeyRoleType::Mac97975.into());
+    for (id, how) in [(&plain, &cbc), (&plain, &fifth), (&of_a_block, &fifth)] {
+        assert_eq!(lab.mac(&ask(id, how)), bad);
+    }
+    lab.settled();
+
+    let mut short = third.clone();
+    short.tag_length = Some(4);
+    let lab = Lab::with(FakePlugin::new(), settings(true, 8));
+    assert_eq!(lab.mac(&ask(&key(&lab, vec![]), &short)), bad);
+    let lab = Lab::with(FakePlugin::new(), settings(false, 4));
+    assert_eq!(lab.mac(&ask(&key(&lab, vec![]), &third)), bad);
 }

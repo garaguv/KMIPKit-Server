@@ -35,7 +35,7 @@ not give another attribute with that identification. Each has one value.
 | `Exportability` | Text String | Whether it may leave under another key | `E` under a trusted one, `N` never, `S` under any |
 | `OptionalBlocks` | Text String | The optional blocks of its key block | One after the other, as the key block writes them: `KS1800604B120F9292800000` |
 | `KeyCheckValue` | Byte String | A few bytes by which two people see that they have the same key | From 2 to 16 bytes |
-| `KeyCheckValueMethod` | Text String | How that is computed | `Zeros`, a block of zeros encrypted, which is done with 3DES; `CMAC`, the CMAC of one, with AES |
+| `KeyCheckValueMethod` | Text String | How that is computed | `Zeros`, a block of zeros encrypted, which is done with 3DES; `CMAC`, the CMAC of one, with AES; `HMAC`, the HMAC of no data, with a key of HMAC |
 | `TrustedForWrapping` | Boolean | Whether other keys may leave wrapped with this one | `true` or `false` |
 
 - The first five are given in the request that makes or brings the key, or each key

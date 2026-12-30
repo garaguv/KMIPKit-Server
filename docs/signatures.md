@@ -157,10 +157,17 @@ same key.
 - **A CMAC** (NIST SP 800-38B) is asked for with *Block Cipher Mode* `CMAC` and a key of AES or of
   3DES, whose *Cryptographic Algorithm* is the cipher and may be left out. `CBC-MAC`
   is there if [`macs.cbc_mac`](configuration.md#macs-what-makes-a-mac) turns it on, with *Padding
-  Method* `None` or `Zeros`. A *Tag Length* of 8 bytes or more gives the first ones, and
+  Method* `None` or `Zeros`. A *Tag Length* of 8 bytes or more, or of
+  [`macs.shortest_tag`](configuration.md#macs-what-makes-a-mac), gives the first ones, and
   *MAC Verify* compares that many
-  ([decision 0113](decisions/0113-macs-of-a-block-cipher.md)). Of the plugins, the
-  software one makes them.
+  ([decisions 0113](decisions/0113-macs-of-a-block-cipher.md) and
+  [0114](decisions/0114-what-contract-0-5-lacked.md)).
+- **A CBC-MAC is algorithm 1 of ISO 9797-1, or the one that the *Key Role Type* says**: `MAC97972`
+  to `MAC97975` are its algorithms 2 to 5, and the third is the *retail MAC*. The backend says
+  which it has: the software plugin has CMAC and algorithm 1.
+- **A key with a [key block](objects.md#wrapped-keys) makes the MAC that its *Key Usage* says**, and no other:
+  `M0` and `M1` algorithm 1, `M2` to `M5` the others, which need no *Key Role Type* then, `M6` a CMAC, and
+  `M7` an HMAC.
 - **Which HMAC.** The one the *Cryptographic Algorithm* of the parameters
   names, those of the request or else of the key. If they name none, the one
   the key is of.
@@ -171,8 +178,8 @@ same key.
 |---|---|
 | No MAC is named, or the server or the backend does not make it: HMAC with SHA-1 or MD5; a CMAC, with a backend that has none | *Bad Cryptographic Parameters* |
 | The key is of another MAC than the parameters name, also one the server does not make | *Bad Cryptographic Parameters* |
-| Of an HMAC, the parameters say another *Hashing Algorithm* than its own, or a *Tag Length* or a *Context String*. Of a CMAC, a *Hashing Algorithm*, a *Padding Method*, another cipher than the key's, or a *Tag Length* of less than 8 bytes or of more than a block | *Bad Cryptographic Parameters* |
-| A CBC-MAC that is not turned on, or with the *Key Role Type* of another MAC of ISO 9797-1 (`MAC97972` to `MAC97975`) | *Bad Cryptographic Parameters* |
+| Of an HMAC, the parameters say another *Hashing Algorithm* than its own, or a *Tag Length* or a *Context String*. Of a CMAC, a *Hashing Algorithm*, a *Padding Method*, another cipher than the key's, or a *Tag Length* of less than `macs.shortest_tag` or of more than a block | *Bad Cryptographic Parameters* |
+| A CBC-MAC that is not turned on, or one of ISO 9797-1 that the backend does not have; a MAC that is not the one of the key block of its key | *Bad Cryptographic Parameters* |
 | ***MAC*, with a key of less than 112 bits** | *Bad Cryptographic Parameters* |
 | No *Data*; no *MAC Data* to verify | *Invalid Message* |
 

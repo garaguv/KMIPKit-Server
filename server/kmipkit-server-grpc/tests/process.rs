@@ -495,11 +495,12 @@ fn long_data_does_not_go_on_in_another_connection() {
     sign.step = verify.step.clone();
     let signed = backend.sign(&ctx(), &id("long"), &key, &sign);
     fails(signed, ErrorKind::BadParameters, "went with it");
-    let mut mac = Mac::new(&parameters, b"data");
+    let of_a_mac = CryptographicParameters::new();
+    let mut mac = Mac::new(&of_a_mac, b"data");
     mac.step = verify.step.clone();
     let maced = backend.mac(&ctx(), &id("long"), &key, &mac);
     fails(maced, ErrorKind::BadParameters, "went with it");
-    let mut verify_mac = VerifyMac::new(&parameters, b"data", b"mac");
+    let mut verify_mac = VerifyMac::new(&of_a_mac, b"data", b"mac");
     verify_mac.step = verify.step.clone();
     let verified = backend.verify_mac(&ctx(), &id("long"), &key, &verify_mac);
     fails(verified, ErrorKind::BadParameters, "went with it");
