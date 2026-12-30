@@ -60,6 +60,8 @@ pub const KEY_USES: [(&str, u8); 5] = [
 /// Those a key of RSA does not do, and those a key on a curve does not.
 const NOT_OF_RSA: u8 = 0x08;
 const NOT_OF_A_CURVE: u8 = 0x20 | 0x10;
+/// Nor does one of Ed25519 agree on keys (RFC 8410, section 5).
+const NOT_OF_ED25519: u8 = NOT_OF_A_CURVE | 0x08;
 
 /// What a certificate may be shown for, by the names of the configuration, and
 /// the OID of each. Neither *any* nor the one that answers for the revocation of
@@ -85,6 +87,8 @@ pub(super) const RSA_SHA256: &[u8] = &[
 ];
 pub(super) const ECDSA_SHA256: &[u8] = &[0x30, 10, 6, 8, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 4, 3, 2];
 pub(super) const ECDSA_SHA384: &[u8] = &[0x30, 10, 6, 8, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 4, 3, 3];
+/// RFC 8410, section 3: with no parameters.
+pub(super) const ED25519: &[u8] = &[0x30, 5, 6, 3, 0x2B, 0x65, 0x70];
 pub(super) const ECDSA_SHA512: &[u8] = &[0x30, 10, 6, 8, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 4, 3, 4];
 
 type Read<T> = Result<T, String>;
@@ -483,6 +487,7 @@ pub(super) struct New<'a> {
 pub(super) fn uses_of(key: &PKey<Public>, uses: u8) -> u8 {
     match key.id() {
         openssl::pkey::Id::RSA => uses & !NOT_OF_RSA,
+        openssl::pkey::Id::ED25519 => uses & !NOT_OF_ED25519,
         _ => uses & !NOT_OF_A_CURVE,
     }
 }

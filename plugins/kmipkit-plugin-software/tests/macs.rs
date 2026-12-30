@@ -1,4 +1,5 @@
-//! MACs: the known answers of RFC 4231, NIST SP 800-38B and FIPS 113, those
+//! MACs: the known answers of RFC 4231, those of its first case with SHA-3 as another program makes
+//! them, NIST SP 800-38B and FIPS 113, those
 //! OpenSSL makes without the plugin, and what is refused.
 
 mod common;
@@ -18,7 +19,8 @@ use openssl::sign::Signer;
 use common::{ctx, id, import, symmetric, usage};
 
 use CryptographicAlgorithm::{
-    Aes, HmacSha1, HmacSha224, HmacSha256, HmacSha384, HmacSha512, TripleDes,
+    Aes, HmacSha1, HmacSha3_224, HmacSha3_256, HmacSha3_384, HmacSha3_512, HmacSha224, HmacSha256,
+    HmacSha384, HmacSha512, TripleDes,
 };
 
 const DATA: &[u8] = b"what is authenticated";
@@ -59,6 +61,26 @@ fn the_known_answers() {
             "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cde\
              daa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854",
         ),
+        // The same key and data with SHA-3, which that RFC has not: made with the SHA-3 of
+        // Python, which is not that of OpenSSL.
+        (
+            HmacSha3_224,
+            "3b16546bbc7be2706a031dcafd56373d9884367641d8c59af3c860f7",
+        ),
+        (
+            HmacSha3_256,
+            "ba85192310dffa96e2a3a40e69774351140bb7185e1202cdcc917589f95e16bb",
+        ),
+        (
+            HmacSha3_384,
+            "68d2dcf7fd4ddd0a2240c8a437305f61fb7334cfb5d0226e1bc27dc10a2e723a\
+             20d370b47743130e26ac7e3d532886bd",
+        ),
+        (
+            HmacSha3_512,
+            "eb3fbd4b2eaab8f5c504bd3a41465aacec15770a7cabac531e482f860b5ec7ba\
+             47ccb2c6f2afce8f88d22b6dc61380f23a668fd3888bb80537c0a0b86407689e",
+        ),
     ] {
         let name = id("known");
         let key = import(&*backend, &name, mac, 160, &[0x0b; 20]).key;
@@ -79,6 +101,10 @@ fn a_mac_is_the_one_openssl_makes_and_no_other_verifies() {
         (HmacSha256, MessageDigest::sha256()),
         (HmacSha384, MessageDigest::sha384()),
         (HmacSha512, MessageDigest::sha512()),
+        (HmacSha3_224, MessageDigest::sha3_224()),
+        (HmacSha3_256, MessageDigest::sha3_256()),
+        (HmacSha3_384, MessageDigest::sha3_384()),
+        (HmacSha3_512, MessageDigest::sha3_512()),
     ] {
         for spec in [
             symmetric(mac, 112),
@@ -182,11 +208,7 @@ fn what_makes_no_mac_is_refused() {
     for (key, parameters, reason) in [
         (&aes, told(HmacSha1), unsupported),
         (&aes, told(CryptographicAlgorithm::HmacMd5), unsupported),
-        (
-            &aes,
-            told(CryptographicAlgorithm::HmacSha3_256),
-            unsupported,
-        ),
+        (&key, told(HmacSha3_256), ErrorKind::BadParameters),
         // A cipher and no mode.
         (&aes, told(Aes), unsupported),
         (&aes, CryptographicParameters::new(), unsupported),

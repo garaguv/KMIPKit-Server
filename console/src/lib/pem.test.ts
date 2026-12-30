@@ -60,6 +60,11 @@ test.each([
   ["P-256", "2a8648ce3d030107", 256],
   ["P-384", "2b81040022", 384],
   ["P-521", "2b81040023", 521],
+  ["P-224", "2b81040021", 224],
+  ["brainpoolP256r1", "2b2403030208010107", 256],
+  ["brainpoolP384r1", "2b240303020801010b", 384],
+  ["brainpoolP512r1", "2b240303020801010d", 512],
+  ["secp256k1", "2b8104000a", 256],
 ])("a key of EC on %s has the length of its curve", (_, curve, length) => {
   const ec = der(sequence, der(oid, "2a8648ce3d0201"), der(oid, curve));
   const expected = { algorithm: "EC", length };
@@ -81,10 +86,17 @@ test("a key of ML-KEM says its name, and each half has its length", () => {
   });
 });
 
-test("of a key that is not known nothing is said, nor of what is not a key", () => {
-  // Ed25519, EC on secp256k1, and EC with no curve.
+test("a key of Ed25519 says which it is", () => {
   const ed = der(sequence, der(oid, "2b6570"));
-  const other = der(sequence, der(oid, "2a8648ce3d0201"), der(oid, "2b8104000a"));
+  const expected = { algorithm: "Ed25519", length: 256 };
+  expect(facts("PUBLIC KEY", der(sequence, ed, der(bits, "0001")))).toEqual(expected);
+  expect(facts("PRIVATE KEY", der(sequence, "020100", ed, der(octets, "01")))).toEqual(expected);
+});
+
+test("of a key that is not known nothing is said, nor of what is not a key", () => {
+  // Ed448, EC on secp224k1, and EC with no curve.
+  const ed = der(sequence, der(oid, "2b6571"));
+  const other = der(sequence, der(oid, "2a8648ce3d0201"), der(oid, "2b81040020"));
   const none = der(sequence, der(oid, "2a8648ce3d0201"));
   for (const name of [ed, other, none])
     expect(facts("PUBLIC KEY", der(sequence, name, der(bits, "0001")))).toBeUndefined();

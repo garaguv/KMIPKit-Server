@@ -797,7 +797,9 @@ fn a_private_key_is_kept_as_its_pkcs8_and_says_its_public_key() {
     on_p384.curve = Some(RecommendedCurve::P384.into());
     let rsa = PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
     let dsa = PKey::from_dsa(openssl::dsa::Dsa::generate(2048).unwrap()).unwrap();
+    let ed25519 = PKey::generate_ed25519().unwrap();
     let keys = [
+        (private(CryptographicAlgorithm::Ed25519, 256), &ed25519),
         (private(CryptographicAlgorithm::Rsa, 2048), &rsa),
         (private(CryptographicAlgorithm::Dsa, 2048), &dsa),
         (on_p384, &ec),
@@ -818,8 +820,8 @@ fn a_private_key_is_kept_as_its_pkcs8_and_says_its_public_key() {
             (KeyClass::Private, &pkcs8[..])
         );
         // The key is sealed: nothing of it is in its reference.
-        let (reference, middle) = (&created.key.0, &pkcs8[pkcs8.len() / 2..][..32]);
-        assert!(!reference.windows(32).any(|window| window == middle));
+        let (reference, last) = (&created.key.0, &pkcs8[pkcs8.len() - 24..]);
+        assert!(!reference.windows(24).any(|window| window == last));
 
         // One made to stay does not leave, and still says its public key.
         let kept = import(spec.clone(), false, &pkcs8).unwrap();
@@ -839,7 +841,7 @@ fn a_private_key_is_kept_as_its_pkcs8_and_says_its_public_key() {
             false => private(CryptographicAlgorithm::Rsa, 2048),
         };
         let mut shorter = spec.clone();
-        shorter.length_bits = 256;
+        shorter.length_bits = 255;
         for (spec, bytes) in [
             (shorter, &pkcs8[..]),
             (other, &pkcs8[..]),
@@ -871,8 +873,9 @@ fn a_private_key_is_kept_as_its_pkcs8_and_says_its_public_key() {
         openssl::nid::Nid::SECP256K1,
     );
     assert_eq!(on(p256, 256, None), ErrorKind::UnsupportedParameters);
-    let other = Some(RecommendedCurve::Secp256k1);
-    assert_eq!(on(k256, 256, other), ErrorKind::UnsupportedParameters);
+    let other = Some(RecommendedCurve::Secp224k1);
+    let k224 = openssl::nid::Nid::SECP224K1;
+    assert_eq!(on(k224, 225, other), ErrorKind::UnsupportedParameters);
     for (nid, said) in [
         (k256, RecommendedCurve::P256),
         (p256, RecommendedCurve::P384),

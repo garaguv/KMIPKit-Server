@@ -247,6 +247,11 @@ fn what_the_backend_says_of_itself() {
         DeriveMethod::EmvSessionKey,
     ];
     assert_eq!(can.derives, methods);
+    let curves = [
+        RecommendedCurve::Secp256k1.into(),
+        Enumerated::from_value(0x12345),
+    ];
+    assert_eq!(can.curves, curves);
     let counter = (DeriveMethod::Counter, PseudorandomFunction::Cmac);
     assert_eq!(can.derives_with, [counter]);
 

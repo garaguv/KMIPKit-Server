@@ -620,6 +620,17 @@ fn key_pairs() -> Setting {
             .with("unit", "bits")
             .more("Making one takes a processor for longer the larger it is. With less than 2048 \
                    no RSA key is made. One that is registered is not held to it."),
+        list("other_curves", "The curves that NIST allows and does not recommend, for private keys.",
+            choice(None, "A curve, by its name in KMIP.", &[
+                ("BRAINPOOLP256R1", "Of Brainpool, of 256 bits."),
+                ("BRAINPOOLP384R1", "Of Brainpool, of 384 bits."),
+                ("BRAINPOOLP512R1", "Of Brainpool, of 512 bits."),
+                ("SECP256K1", "That of Bitcoin and of others like it."),
+            ]))
+            .more("They are made, registered and sign only if they are written here. With a public key on one \
+                   of them the server verifies always. If the backend has not one of them, it is refused all \
+                   the same.")
+            .without("There are P-224, P-256, P-384 and P-521 alone, and Ed25519."),
     ])
         .title("What Create Key Pair may ask")
         .page("#key_pairs-what-create-key-pair-may-ask")

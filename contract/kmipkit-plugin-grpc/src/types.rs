@@ -393,6 +393,7 @@ impl Carried for Capabilities {
             headers: self.headers.then_some(true),
             cipher_macs: write_all(self.cipher_macs)?,
             derives: write_numbers(&self.derives)?,
+            curves: self.curves.iter().map(|curve| curve.value()).collect(),
             derives_with: write_all(self.derives_with)?,
         })
     }
@@ -421,6 +422,8 @@ impl Carried for Capabilities {
         capabilities.headers = message.headers.unwrap_or(false);
         capabilities.cipher_macs = read_all(message.cipher_macs)?;
         capabilities.derives = read_numbers(message.derives)?;
+        let curves = message.curves.into_iter();
+        capabilities.curves = curves.map(Enumerated::from_value).collect();
         capabilities.derives_with = read_all(message.derives_with)?;
         Ok(capabilities)
     }

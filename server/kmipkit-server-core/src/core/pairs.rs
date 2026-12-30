@@ -9,9 +9,9 @@
 //! the operation leaves both or neither.
 
 use kmipkit::Version;
-use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute as Given, Link};
 use kmipkit::protocol::operations::{CreateKeyPairRequest, CreateKeyPairResponse, Payload, Raw};
+use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::s2c::Refusal;
 use kmipkit::spec::{
     CryptographicAlgorithm, CryptographicUsageMask, Enumeration, LinkType, ObjectType,
@@ -26,7 +26,7 @@ use super::operations::{
     Body, Wanted, activated, bits, defined, few, first, invalid, made_here, made_now, missing,
     new_id, no_dates, no_masks, refusal, told_use, too_large, wanted, ways,
 };
-use super::{Core, attributes, catalogue_refusal, key_block, material};
+use super::{Core, Settings, attributes, catalogue_refusal, key_block, material};
 use crate::door::Call;
 use crate::store::{JournalKind, Object, StoreError, Transaction};
 
@@ -74,7 +74,8 @@ fn same<T: PartialEq>(
 }
 
 /// What the attributes of a request say that both keys are.
-fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<Pair, Refusal> {
+fn pair_wanted(private: &Wanted, public: &Wanted, settings: &Settings) -> Result<Pair, Refusal> {
+    let rsa_most_bits = settings.rsa_most_bits;
     let (private, public) = (&private.given, &public.given);
     macro_rules! both {
         ($attribute:ident, $name:literal) => {
@@ -129,15 +130,26 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
             }
             let (curve, length) = material::curve_for(named, length).ok_or_else(|| {
                 value(
-                    "this server has the curves P-256, P-384 and P-521, whose Cryptographic \
-                     Length is 256, 384 and 521",
+                    "this server has the curves P-224, P-256, P-384 and P-521, whose Cryptographic \
+                     Length is 224, 256, 384 and 521, three of Brainpool and secp256k1",
                 )
             })?;
+            is_let(curve, settings).map_err(|refused| value(refused.message))?;
             (CryptographicAlgorithm::Ec, Some(curve), length)
+        }
+        Some(CryptographicAlgorithm::Ed25519) => {
+            if domain.is_some() || length.is_some_and(|length| length != 256) {
+                let why = "a key of Ed25519 has 256 bits and no Cryptographic Domain Parameters";
+                return Err(value(why));
+            }
+            (CryptographicAlgorithm::Ed25519, None, 256)
         }
         _ => {
             let set = ml_kem.ok_or_else(|| {
-                value("this server makes key pairs of RSA, of ML-KEM and, with a curve, of EC")
+                value(
+                    "this server makes key pairs of RSA, of Ed25519, of ML-KEM and, with a curve, of \
+                     EC",
+                )
             })?;
             here()?;
             if domain.is_some() {
@@ -162,6 +174,32 @@ fn pair_wanted(private: &Wanted, public: &Wanted, rsa_most_bits: u32) -> Result<
         spec,
         usage,
     })
+}
+
+/// Whether the operator lets private keys be on a curve that NIST allows and does not recommend.
+/// A public key on one is read, and verifies, whatever it says.
+pub(super) fn is_let(curve: RecommendedCurve, settings: &Settings) -> Result<(), Refusal> {
+    match !material::APART.contains(&curve) || settings.other_curves.contains(&curve) {
+        true => Ok(()),
+        false => {
+            let why = format!(
+                "this server has no private keys on {}: key_pairs.other_curves",
+                curve.name()
+            );
+            Err(refusal(
+                ResultReason::UnsupportedCryptographicParameters,
+                why,
+            ))
+        }
+    }
+}
+
+/// The same, by the attributes of a private key.
+pub(super) fn is_on_one_of_them(kept: &[Given], settings: &Settings) -> Result<(), Refusal> {
+    let curve = first!(kept, CryptographicDomainParameters).and_then(|it| it.recommended_curve);
+    curve
+        .and_then(Enumerated::known)
+        .map_or(Ok(()), |curve| is_let(curve, settings))
 }
 
 /// *Cryptographic Parameters* are the same for both keys (KMIP 2.1, table
@@ -293,7 +331,7 @@ impl Core {
         if private.dated && self.keeps_state() {
             return Err(no_dates());
         }
-        let pair = pair_wanted(&private, &public, self.settings.rsa_most_bits)?;
+        let pair = pair_wanted(&private, &public, &self.settings)?;
         attributes::quantum_safe(private.given.iter().chain(&public.given))?;
         same_parameters(&mut private, &mut public)?;
         let headers = self.headers_of(&mut private, &public)?;

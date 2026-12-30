@@ -188,7 +188,7 @@ fn pbkdf2(
     Ok(out)
 }
 
-/// The hash of a request: SHA-2.
+/// The hash of a request: SHA-2 or SHA-3.
 struct Hash {
     md: &'static MdRef,
     /// The same, for PBKDF2.
@@ -202,7 +202,13 @@ fn hash_of(req: &DeriveKey<'_>) -> Result<Hash, BackendError> {
         Some(HashingAlgorithm::Sha256) => of(Md::sha256(), MessageDigest::sha256()),
         Some(HashingAlgorithm::Sha384) => of(Md::sha384(), MessageDigest::sha384()),
         Some(HashingAlgorithm::Sha512) => of(Md::sha512(), MessageDigest::sha512()),
-        _ => Err(unsupported("the plugin derives with the hashes of SHA-2")),
+        Some(HashingAlgorithm::Sha3_224) => of(Md::sha3_224(), MessageDigest::sha3_224()),
+        Some(HashingAlgorithm::Sha3_256) => of(Md::sha3_256(), MessageDigest::sha3_256()),
+        Some(HashingAlgorithm::Sha3_384) => of(Md::sha3_384(), MessageDigest::sha3_384()),
+        Some(HashingAlgorithm::Sha3_512) => of(Md::sha3_512(), MessageDigest::sha3_512()),
+        _ => Err(unsupported(
+            "the plugin derives with the hashes of SHA-2 and SHA-3",
+        )),
     }
 }
 

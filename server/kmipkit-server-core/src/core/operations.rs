@@ -27,6 +27,7 @@ use kmipkit_plugin::{
 
 use super::journal::{self, Making};
 use super::material;
+use super::pairs::is_on_one_of_them;
 use super::wrap::{self, Came};
 use super::{
     Core, Settings, attributes, backend_refusal, catalogue_refusal, key_block, no_tenant, oaep,
@@ -1109,6 +1110,13 @@ impl Core {
                 None
             }
         };
+        if brought.object_type == ObjectType::PrivateKey {
+            is_on_one_of_them(said, &self.settings).map_err(|mut refused| {
+                // *Register* has no word for the other (KMIP 2.1, table 287).
+                refused.reason = ResultReason::FeatureNotSupported;
+                refused
+            })?;
+        }
         let given = &wanted.given;
         let mut made = said.clone();
         if brought.object_type == ObjectType::PublicKey {

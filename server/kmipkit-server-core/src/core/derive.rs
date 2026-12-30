@@ -298,8 +298,15 @@ impl Ways {
                 nothing_said(&said)?;
                 let bits = first!(kept, CryptographicLength)
                     .filter(|_| algorithm == Some(CryptographicAlgorithm::Ec));
+                // On the others there are signatures, and nothing else.
+                let agrees = matches!(bits, Some(256 | 384 | 521))
+                    && first!(kept, CryptographicDomainParameters)
+                        .and_then(|it| it.recommended_curve?.known())
+                        .is_none_or(|curve| !material::APART.contains(&curve));
+                let bits = bits.filter(|_| agrees);
                 let bits = bits.and_then(|bits| usize::try_from(bits).ok());
-                let bits = bits.ok_or_else(|| unsupported("two keys on a curve agree"))?;
+                let bits =
+                    bits.ok_or_else(|| unsupported("two keys on P-256, P-384 or P-521 agree"))?;
                 let agreed = bits.div_ceil(8);
                 if asked.object_type != ObjectType::SecretData || bytes != agreed {
                     return Err(wrong(format!(

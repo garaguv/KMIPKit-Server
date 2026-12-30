@@ -1748,6 +1748,10 @@ pub struct Capabilities {
     /// The function of each mode of NIST SP 800-108 among them: an HMAC, a CMAC, or a line for
     /// each of the two. A mode that is not here has both. Since 0.5.
     pub derives_with: Vec<(DeriveMethod, PseudorandomFunction)>,
+    /// The curves on which it makes keys, takes them and signs, besides P-256, P-384 and P-521.
+    /// [`supports`](Capabilities::supports) has the bits of a curve, and two may have the same:
+    /// a private key on one that is not here is neither made nor brought. Since 0.5.
+    pub curves: Vec<Enumerated<RecommendedCurve>>,
 }
 
 /// A MAC of a block cipher ([`Capabilities::cipher_macs`]), in the words of the parameters
@@ -1814,6 +1818,7 @@ impl Capabilities {
             cipher_macs: Vec::new(),
             derives: Vec::new(),
             derives_with: Vec::new(),
+            curves: Vec::new(),
         }
     }
 

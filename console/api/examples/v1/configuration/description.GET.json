@@ -2364,6 +2364,47 @@
           "unit": "bits",
           "takes_effect": "restart",
           "page": "docs/configuration.md#key_pairs-what-create-key-pair-may-ask"
+        },
+        {
+          "kind": "list",
+          "id": "key_pairs.other_curves",
+          "key": "other_curves",
+          "path": "key_pairs.other_curves",
+          "summary": "The curves that NIST allows and does not recommend, for private keys.",
+          "description": "They are made, registered and sign only if they are written here. With a public key on one of them the server verifies always. If the backend has not one of them, it is refused all the same.",
+          "required": false,
+          "without": "There are P-224, P-256, P-384 and P-521 alone, and Ed25519.",
+          "minimum_items": 0,
+          "takes_effect": "restart",
+          "page": "docs/configuration.md#key_pairs-what-create-key-pair-may-ask",
+          "items": {
+            "kind": "choice",
+            "id": "key_pairs.other_curves[]",
+            "key": null,
+            "path": "key_pairs.other_curves[]",
+            "summary": "A curve, by its name in KMIP.",
+            "required": false,
+            "choices": [
+              {
+                "summary": "Of Brainpool, of 256 bits.",
+                "value": "BRAINPOOLP256R1"
+              },
+              {
+                "summary": "Of Brainpool, of 384 bits.",
+                "value": "BRAINPOOLP384R1"
+              },
+              {
+                "summary": "Of Brainpool, of 512 bits.",
+                "value": "BRAINPOOLP512R1"
+              },
+              {
+                "summary": "That of Bitcoin and of others like it.",
+                "value": "SECP256K1"
+              }
+            ],
+            "takes_effect": "restart",
+            "page": "docs/configuration.md#key_pairs-what-create-key-pair-may-ask"
+          }
         }
       ]
     },

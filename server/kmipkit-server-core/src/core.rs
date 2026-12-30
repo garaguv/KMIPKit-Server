@@ -16,7 +16,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use kmipkit::protocol::operations::DefaultsInformation;
 use kmipkit::s2c::Refusal;
-use kmipkit::spec::{Enumeration, ObjectType, Operation, ProfileName, ResultReason, Tag};
+use kmipkit::spec::{
+    Enumeration, ObjectType, Operation, ProfileName, RecommendedCurve, ResultReason, Tag,
+};
 use kmipkit::ttlv::Ttlv;
 use kmipkit_plugin::{BackendError, Call as Declared, DestroyKind, ErrorKind, Health};
 
@@ -66,6 +68,7 @@ mod validate;
 mod wrap;
 
 pub use attributes::{DescribedAttribute, described_attributes};
+pub use material::APART as OTHER_CURVES;
 pub use users::SeenUser;
 
 /// The objects a client may have.
@@ -183,6 +186,9 @@ pub struct Settings {
     /// The largest RSA key a client may have made, in bits. 4096: finding
     /// the primes of one of 8192 takes a processor many seconds.
     pub rsa_most_bits: u32,
+    /// The curves that NIST allows and does not recommend on which there are private keys
+    /// ([`OTHER_CURVES`]). None.
+    pub other_curves: Vec<RecommendedCurve>,
     /// Whether a signature with SHA-1 is verified. It is never made. True:
     /// NIST SP 800-131A Rev. 2, section 9, allows it for "legacy use".
     pub verify_sha1: bool,
@@ -233,6 +239,7 @@ impl Default for Settings {
             stream_idle: Duration::from_secs(60),
             streams_per_client: 16,
             rsa_most_bits: 4096,
+            other_curves: Vec::new(),
             verify_sha1: true,
             hash_sha1: true,
             hash_md5: false,

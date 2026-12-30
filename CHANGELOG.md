@@ -1186,3 +1186,6 @@ released yet.
 - **What a device says of how it derives** (decision 0115): contract 0.5 has `derives_with`, for a backend whose modes of NIST SP 800-108 have a CMAC and no HMAC, or the other way round, and
   promises nothing of the parity bits of a key of 3DES. A base with the key block usage `B3` derives by the general methods. The option B of EMV is the option A with an account of 16 digits
   or fewer. The checker tries the MACs and the derivations of a backend that takes no key in the clear, and says how.
+- **More curves, Ed25519 and SHA-3** (decision 0119): pairs, signatures and registered keys on P-224 and with Ed25519, and on three curves of Brainpool and secp256k1 if the new
+  setting `key_pairs.other_curves` turns them on. A public key on any of them verifies always. SHA-3 is where SHA-2 is, in signatures, HMAC and *Derive Key*. An authority and a certificate may be of
+  Ed25519. Contract 0.5 has `curves` in the capabilities, and the software plugin has them all.

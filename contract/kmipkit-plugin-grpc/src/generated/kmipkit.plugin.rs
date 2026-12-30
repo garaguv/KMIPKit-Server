@@ -222,6 +222,10 @@ pub struct Capabilities {
     /// The methods with which `DeriveKey` derives a key.
     #[prost(enumeration = "DeriveMethod", repeated, tag = "20")]
     pub derives: ::prost::alloc::vec::Vec<i32>,
+    /// The curves of its private keys, besides P-256, P-384 and P-521: KMIP Recommended
+    /// Curves.
+    #[prost(uint32, repeated, tag = "21")]
+    pub curves: ::prost::alloc::vec::Vec<u32>,
     /// The functions of the modes of NIST SP 800-108 among them. A mode that is not here
     /// has both.
     #[prost(message, repeated, tag = "22")]

@@ -227,6 +227,10 @@ fn capabilities() -> Capabilities {
     capabilities.headers = true;
     let aes = CryptographicAlgorithm::Aes;
     capabilities.derives = METHODS.to_vec();
+    capabilities.curves = vec![
+        RecommendedCurve::Secp256k1.into(),
+        Enumerated::from_value(0x8000_0006),
+    ];
     capabilities.derives_with = vec![
         (DeriveMethod::Counter, PseudorandomFunction::Cmac),
         (DeriveMethod::Feedback, PseudorandomFunction::Hmac),

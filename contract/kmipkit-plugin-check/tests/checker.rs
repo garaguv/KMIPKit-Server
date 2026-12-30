@@ -653,6 +653,11 @@ const FAULTS: &[(Fault, u8, &str)] = &[
     (Fault::SaysExtractable, 22, "makes a key that leaves"),
     (Fault::ExportsOtherBytes, 22, "gives another key"),
     (Fault::MaterialInFacts, 22, "the answer of derive_key shows"),
+    (
+        Fault::MakesAnotherCurve,
+        12,
+        "was asked for, and the facts are of another",
+    ),
     (Fault::DerivesAnother, 22, "gives another key"),
     (Fault::DerivesAtRandom, 22, "gives another key"),
     (

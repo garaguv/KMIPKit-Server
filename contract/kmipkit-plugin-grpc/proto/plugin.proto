@@ -332,6 +332,9 @@ message Capabilities {
   repeated CipherMac cipher_macs = 19;
   // The methods with which `DeriveKey` derives a key.
   repeated DeriveMethod derives = 20;
+  // The curves of its private keys, besides P-256, P-384 and P-521: KMIP Recommended
+  // Curves.
+  repeated uint32 curves = 21;
   // The functions of the modes of NIST SP 800-108 among them. A mode that is not here
   // has both.
   repeated DeriveWith derives_with = 22;

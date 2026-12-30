@@ -96,15 +96,17 @@ impl Certificate {
     pub(super) fn signs(&self) -> Option<(CryptographicParameters, &'static [u8])> {
         let key = self.x509()?.public_key().ok()?;
         let (hash, says) = match curve_of(&key) {
-            None => (HashingAlgorithm::Sha256, x509::RSA_SHA256),
-            Some(RecommendedCurve::P384) => (HashingAlgorithm::Sha384, x509::ECDSA_SHA384),
-            Some(RecommendedCurve::P521) => (HashingAlgorithm::Sha512, x509::ECDSA_SHA512),
-            Some(_) => (HashingAlgorithm::Sha256, x509::ECDSA_SHA256),
+            // It hashes what it signs by itself (RFC 8410, section 3).
+            None if algorithm_of(&key)? == CryptographicAlgorithm::Ed25519 => (None, x509::ED25519),
+            None => (Some(HashingAlgorithm::Sha256), x509::RSA_SHA256),
+            Some(RecommendedCurve::P384) => (Some(HashingAlgorithm::Sha384), x509::ECDSA_SHA384),
+            Some(RecommendedCurve::P521) => (Some(HashingAlgorithm::Sha512), x509::ECDSA_SHA512),
+            Some(_) => (Some(HashingAlgorithm::Sha256), x509::ECDSA_SHA256),
         };
         let rsa = algorithm_of(&key)? == CryptographicAlgorithm::Rsa;
         let parameters = CryptographicParameters {
             cryptographic_algorithm: Some(algorithm_of(&key)?.into()),
-            hashing_algorithm: Some(hash.into()),
+            hashing_algorithm: hash.map(Into::into),
             padding_method: rsa.then_some(PaddingMethod::Pkcs1V1_5.into()),
             ..CryptographicParameters::default()
         };
@@ -118,14 +120,20 @@ impl Certificate {
 pub(super) fn strong(key: &PKey<Public>) -> Result<(), String> {
     let good = match algorithm_of(key) {
         Some(CryptographicAlgorithm::Rsa) => (2048..=8192).contains(&bits_of(key)),
-        Some(CryptographicAlgorithm::Ec) => curve_of(key).is_some(),
+        // The other curves are for who asks for them by name, and a certificate is for anybody
+        // (decision 0119).
+        Some(CryptographicAlgorithm::Ec) => matches!(
+            curve_of(key),
+            Some(RecommendedCurve::P256 | RecommendedCurve::P384 | RecommendedCurve::P521)
+        ),
+        Some(CryptographicAlgorithm::Ed25519) => true,
         _ => false,
     };
     match good {
         true => Ok(()),
         false => {
-            let why = "its key is neither of RSA, from 2048 to 8192 bits, nor on P-256, P-384 or \
-                       P-521";
+            let why = "its key is neither of RSA, from 2048 to 8192 bits, nor of Ed25519, nor on P-256, \
+                       P-384 or P-521";
             Err(why.to_owned())
         }
     }

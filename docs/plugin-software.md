@@ -193,10 +193,10 @@ key before.
 | What | Kinds |
 |---|---|
 | Creates and imports symmetric keys | AES of 128, 192 and 256 bits; 3DES of 168 bits (three keys, 24 bytes), and of 112 bits (two keys, 16 bytes), to keep and to wrap alone; ChaCha20 and ChaCha20-Poly1305 of 256 bits |
-| Creates and imports keys of a MAC | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, of 112 to 4096 bits, in whole bytes |
+| Creates and imports keys of a MAC | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, and with the four of SHA-3, of 112 to 4096 bits, in whole bytes |
 | Imports | Secret data and opaque objects, of at most 65493 bytes |
-| Makes key pairs | RSA of 2048, 3072 and 4096 bits; EC on P-256, P-384 and P-521; ML-KEM-512, ML-KEM-768 and ML-KEM-1024, if its OpenSSL is 3.5 or later |
-| Imports private keys | RSA, DSA, EC on the same curves, and ML-KEM with that OpenSSL, as PKCS#8, which is the format of the contract. It answers the public key of each |
+| Makes key pairs | RSA of 2048, 3072 and 4096 bits; EC on P-224, P-256, P-384, P-521, those of Brainpool r1 of 256, 384 and 512 bits, and secp256k1; Ed25519; ML-KEM-512, ML-KEM-768 and ML-KEM-1024, if its OpenSSL is 3.5 or later |
+| Imports private keys | RSA, DSA, EC on the same curves, Ed25519, and ML-KEM with that OpenSSL, as PKCS#8, which is the format of the contract. It answers the public key of each |
 | Signs and verifies | See "What it signs with". Whole data, long data in pieces, or a digest |
 | Makes and verifies MACs | See "What it signs with". Whole data, or long data in pieces |
 | Shares secrets | `RSASVE` with RSA of 2048 to 8192 bits, and `DHKEM` on P-256, P-384 and P-521: see [`crypt.md`](crypt.md#a-secret-to-share). And ML-KEM, with OpenSSL 3.5 or later: [its warning](crypt.md#a-secret-to-share) is for whoever uses it |
@@ -281,9 +281,12 @@ It wraps and unwraps in the four forms of the contract ([`objects.md`](objects.m
 | Key | Signs | Verifies | How |
 |---|---|---|---|
 | RSA | 2048 to 8192 bits | 1024 to 8192 bits | *PKCS1 v1.5*, and *PSS* with MGF1 |
-| EC | P-256, P-384, P-521 | The same | ECDSA. The signature is the DER of its two numbers |
+| EC | P-224, P-256, P-384, P-521, Brainpool r1 of 256, 384 and 512 bits, secp256k1 | The same | ECDSA. The signature is the DER of its two numbers |
+| Ed25519 | Yes | Yes | Whole data, with no hash said (FIPS 186-5) |
 
-- **The hashes** are SHA-224, SHA-256, SHA-384 and SHA-512, and to verify
+**The server asks for the curves of Brainpool and secp256k1 only if [`key_pairs.other_curves`](configuration.md#key_pairs-what-create-key-pair-may-ask) has them.**
+
+- **The hashes** are SHA-224, SHA-256, SHA-384 and SHA-512, the four of SHA-3 of the same lengths, and to verify
   SHA-1 too. The mask of PSS takes the same ones.
 - **To verify with PSS**, if the request does not say the length of the salt
   it is read in the signature, and if it does not say the hash of the mask
@@ -291,14 +294,14 @@ It wraps and unwraps in the four forms of the contract ([`objects.md`](objects.m
   the default.
 - **Any hash goes with any curve.** One as long as the curve is the usual:
   SHA-256 with P-256, SHA-384 with P-384, SHA-512 with P-521.
-- **All the rest is refused**, `UnsupportedParameters`: Ed25519, DSA,
-  secp256k1, P-224, MD5, SHA-3, and what KMIP 3.0 adds
-  ([decision 0033](decisions/0033-key-pairs-and-signatures.md)).
+- **All the rest is refused**, `UnsupportedParameters`: Ed448, DSA,
+  other curves, MD5, and what KMIP 3.0 adds
+  ([decisions 0033](decisions/0033-key-pairs-and-signatures.md) and [0119](decisions/0119-more-curves-and-sha-3.md)).
 
-**Its MACs** are HMAC with SHA-224, SHA-256, SHA-384 and SHA-512. A key of
+**Its MACs** are HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, and with the four of SHA-3. A key of
 one of them makes that one alone, and a key of a cipher makes any. A MAC is
 compared in constant time, and whole: one cut short is wrong. HMAC with
-SHA-1, MD5 or SHA-3 is refused, `UnsupportedParameters`
+SHA-1 or MD5 is refused, `UnsupportedParameters`
 ([decision 0034](decisions/0034-macs.md)). A key of AES or of 3DES makes a CMAC and a CBC-MAC
 too, if the *Block Cipher Mode* says it, whole or cut to the *Tag Length*
 ([decision 0113](decisions/0113-macs-of-a-block-cipher.md)): with the known answers of NIST SP 800-38B
@@ -306,7 +309,7 @@ and of FIPS 113. Of ISO 9797-1 it has algorithm 1 alone.
 
 ## What it derives
 
-[Every method](crypt.md#a-key-made-of-another) of *Derive Key* that the server has, with the hashes of SHA-2
+[Every method](crypt.md#a-key-made-of-another) of *Derive Key* that the server has, with the hashes of SHA-2 and SHA-3
 ([decision 0115](decisions/0115-derive-key.md)). What each gives is that of the published examples of NIST SP 800-108 (the
 counter mode), RFC 5869, RFC 7914, ASC X9.24-1 and X9.24-3 for the initial key, and of the library `pyemv` for the options A and B and the
 session of EMV. For the rest there is none at hand.

@@ -14,7 +14,7 @@ in [decision 0111](decisions/0111-certificates-that-the-server-signs.md).
 > sign as narrow as you can, and only the clients that need it.
 
 It was tried with the software plugin and with the fake backend of the tests, with
-authorities of RSA and on P-256.
+authorities of RSA, on P-256 and of Ed25519.
 
 ## To make an authority
 
@@ -73,7 +73,7 @@ authority; the identifiers of both keys; and a random serial number.
 | A name, an address, a use or a purpose that the authority does not allow. No name at all. It lasts for longer than `max_days`, or than the authority | *Permission Denied* |
 | No authority certifies for this client | *Permission Denied* |
 | Several do, and the request does not say which with an *X.509 Certificate Issuer* | *Invalid Field* |
-| A request that cannot be read, that its key did not sign, or of another key than the public key it comes with. To be an authority, to sign certificates or revocation lists. An extension or a part of a subject that the server does not know. A key of RSA of less than 2048 bits, or on another curve than P-256, P-384 and P-521 | *Invalid CSR* |
+| A request that cannot be read, that its key did not sign, or of another key than the public key it comes with. To be an authority, to sign certificates or revocation lists. An extension or a part of a subject that the server does not know. A key of RSA of less than 2048 bits, or that is neither of Ed25519 nor on P-256, P-384 or P-521 | *Invalid CSR* |
 | CRMF, or a certificate that is not of X.509 | *Feature Not Supported* |
 | A public key whose private key is not in the backend, or is not of this client, with no request | *Permission Denied*: give a certificate request |
 | A public key, or its private one, that is not *Pre-Active* nor *Active* | *Permission Denied* |
@@ -127,5 +127,5 @@ It does not say what the certificate is for, nor whether its name is that of who
 - **No revocation list and no OCSP**, neither made nor read. *Revoke* of a certificate changes its object, and nobody outside knows. Keep `max_days`
   short, and renew.
 - No certificate for an authority, no CRMF, and no name of mail nor URI.
-- No certificate of ML-DSA, nor of Ed25519.
+- No certificate of ML-DSA, nor of a key on P-224, on a curve of Brainpool or on secp256k1.
 - No limit to how many a client asks for.

@@ -88,7 +88,7 @@ use openssl::nid::Nid;
 use openssl::pkey::{HasPublic, Id, PKey, PKeyRef, Private};
 use openssl::pkey_ctx::{PkeyCtx, PkeyCtxRef};
 use openssl::rsa::{Padding, Rsa};
-use openssl::sign::{RsaPssSaltlen, Signer};
+use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 use openssl::symm::{Cipher, Crypter, Mode};
 
 mod ml_kem;
@@ -138,6 +138,8 @@ pub enum Fault {
     /// `describe_key` takes one caller at a time and refuses the others
     /// (11).
     OneCallAtATime,
+    /// A pair on a curve that is declared is on P-256 (12).
+    MakesAnotherCurve,
     /// A signature on a curve is `r` and `s` alone, not in DER (12).
     SignsWithoutDer,
     /// Data that does not decrypt with RSA fails in one way with a label, and
@@ -409,7 +411,7 @@ impl Fault {
     /// Every fault the first fifteen checks and the last one see: a test of the checker goes
     /// through them, so that none is left without a check that notices it.
     /// The others are in [`Fault::ENDURANCE`].
-    pub const ALL: [Fault; 112] = [
+    pub const ALL: [Fault; 113] = [
         Fault::ShortRandom,
         Fault::SettingsAsInternal,
         Fault::FactsDiffer,
@@ -422,6 +424,7 @@ impl Fault {
         Fault::AnyStateChange,
         Fault::ListStopsEarly,
         Fault::OneCallAtATime,
+        Fault::MakesAnotherCurve,
         Fault::SignsWithoutDer,
         Fault::TellsThePadding,
         Fault::SignsAnyDigest,
@@ -671,7 +674,7 @@ impl FakePlugin {
     /// labels, a full listing, and the state and the usage mask kept by the
     /// backend. Keys: AES of 128, 192 and 256 bits, secret data, opaque
     /// objects, a key of 256 bits of HMAC-SHA256 and one of 3DES of 112, for their MACs, and
-    /// pairs of RSA of 2048 bits and on the curve P-256. It
+    /// pairs of RSA of 2048 bits, on the curves P-256 and secp256k1, and of Ed25519. It
     /// signs with SHA-256, its MACs are HMAC-SHA256, CMAC and CBC-MAC with AES and algorithm 3
     /// of ISO 9797-1 with 3DES, and it encapsulates with
     /// RSASVE and with the three parameter sets of ML-KEM. It wraps and unwraps AES
@@ -697,6 +700,7 @@ impl FakePlugin {
             capabilities.supports.extend([
                 private(CryptographicAlgorithm::Rsa, 2048),
                 private(CryptographicAlgorithm::Ec, 256),
+                private(CryptographicAlgorithm::Ed25519, 256),
             ]);
         };
         pairs(Call::CreateKeyPair);
@@ -756,6 +760,7 @@ impl FakePlugin {
         ];
         capabilities.unwraps.clone_from(&capabilities.wraps);
         capabilities.headers = true;
+        capabilities.curves = vec![RecommendedCurve::Secp256k1.into()];
         let (cipher, des) = (
             CryptographicAlgorithm::Aes,
             CryptographicAlgorithm::TripleDes,
@@ -1009,6 +1014,20 @@ fn key_of<'a>(
     Ok((number, found))
 }
 
+/// The curves that the fake has: P-256, and one of those that a backend has to declare.
+const CURVES: [(RecommendedCurve, Nid); 2] = [
+    (RecommendedCurve::P256, Nid::X9_62_PRIME256V1),
+    (RecommendedCurve::Secp256k1, Nid::SECP256K1),
+];
+
+/// The curve of a key like this, if it is one of the fake.
+fn nid_of(spec: &KeySpec) -> Option<Nid> {
+    let known = CURVES
+        .iter()
+        .find(|(curve, _)| spec.curve == Some((*curve).into()));
+    known.map(|(_, nid)| *nid)
+}
+
 /// What the fake can keep.
 fn supported(spec: &KeySpec) -> Result<(), BackendError> {
     let aes = Some(Enumerated::Known(CryptographicAlgorithm::Aes));
@@ -1026,11 +1045,10 @@ fn supported(spec: &KeySpec) -> Result<(), BackendError> {
         }
         KeyClass::Private => {
             let known = |algorithm| spec.algorithm == Some(Enumerated::Known(algorithm));
-            let p256 = Some(Enumerated::Known(RecommendedCurve::P256));
+            let is_256 = spec.length_bits == 256;
             (known(CryptographicAlgorithm::Rsa) && spec.length_bits == 2048 && spec.curve.is_none())
-                || (known(CryptographicAlgorithm::Ec)
-                    && spec.length_bits == 256
-                    && spec.curve == p256)
+                || (known(CryptographicAlgorithm::Ec) && is_256 && nid_of(spec).is_some())
+                || (known(CryptographicAlgorithm::Ed25519) && is_256 && spec.curve.is_none())
                 || Set::of(spec).is_some()
         }
         _ => false,
@@ -1213,9 +1231,16 @@ fn private_spec(pkcs8: &[u8]) -> Option<KeySpec> {
     };
     let spec = match key.id() {
         Id::RSA => private(CryptographicAlgorithm::Rsa),
-        Id::EC if key.ec_key().ok()?.group().curve_name() == Some(Nid::X9_62_PRIME256V1) => {
+        Id::ED25519 => {
+            let mut spec = private(CryptographicAlgorithm::Ed25519);
+            spec.length_bits = 256;
+            spec
+        }
+        Id::EC => {
+            let nid = key.ec_key().ok()?.group().curve_name()?;
+            let (curve, _) = CURVES.iter().find(|(_, known)| *known == nid)?;
             let mut spec = private(CryptographicAlgorithm::Ec);
-            spec.curve = Some(RecommendedCurve::P256.into());
+            spec.curve = Some((*curve).into());
             spec
         }
         _ => return None,
@@ -1384,11 +1409,30 @@ fn masks(parameters: &CryptographicParameters) -> Vec<HashingAlgorithm> {
     }
 }
 
-fn new_pair(spec: &KeySpec) -> Result<PKey<Private>, ErrorStack> {
-    if spec.curve.is_none() {
-        return PKey::from_rsa(Rsa::generate(spec.length_bits)?);
+/// What Ed25519 signs: the data itself, whole, with no hash.
+fn whole_data<'a>(
+    parameters: &CryptographicParameters,
+    step: &Step,
+    input: ToSign<'a>,
+) -> Result<&'a [u8], BackendError> {
+    match (step, input) {
+        _ if parameters.hashing_algorithm.is_some() => Err(error(
+            ErrorKind::BadParameters,
+            "Ed25519 hashes the data by itself",
+        )),
+        (Step::Whole, ToSign::Data(data)) => Ok(data),
+        _ => Err(no_such_parameters()),
     }
-    let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
+}
+
+fn new_pair(spec: &KeySpec) -> Result<PKey<Private>, ErrorStack> {
+    if spec.algorithm == Some(CryptographicAlgorithm::Ed25519.into()) {
+        return PKey::generate_ed25519();
+    }
+    let Some(nid) = nid_of(spec) else {
+        return PKey::from_rsa(Rsa::generate(spec.length_bits)?);
+    };
+    let group = EcGroup::from_curve_name(nid)?;
     PKey::from_ec_key(EcKey::generate(&group)?)
 }
 
@@ -2053,7 +2097,11 @@ impl Backend for FakeBackend {
                 (material, set.spki(&public))
             }
             None => {
-                let pair = new_pair(&req.spec).map_err(openssl_failed)?;
+                let mut spec = req.spec.clone();
+                if self.has(Fault::MakesAnotherCurve) && spec.curve.is_some() {
+                    spec.curve = Some(RecommendedCurve::P256.into());
+                }
+                let pair = new_pair(&spec).map_err(openssl_failed)?;
                 let material = pair.private_key_to_pkcs8().map_err(openssl_failed)?;
                 let public = pair.public_key_to_der().map_err(openssl_failed)?;
                 (material.into(), public)
@@ -2090,20 +2138,13 @@ impl Backend for FakeBackend {
             bits = req.spec.length_bits as usize;
             public = Some(set.spki(&key));
         } else if req.spec.class == KeyClass::Private {
-            // RSA, or the one curve the fake has: see `supported`.
-            let is_asked = |key: &PKey<Private>| match req.spec.curve {
-                None => key.id() == Id::RSA,
-                Some(_) => key
-                    .ec_key()
-                    .is_ok_and(|key| key.group().curve_name() == Some(Nid::X9_62_PRIME256V1)),
-            };
             let key = PKey::private_key_from_pkcs8(&req.material.bytes);
-            let read =
-                key.and_then(|key| Ok((key.bits(), is_asked(&key), key.public_key_to_der()?)));
-            let (length, is_asked, der) =
-                read.map_err(|_| error(ErrorKind::BadParameters, "the material is not PKCS#8"))?;
+            let der = key.and_then(|key| key.public_key_to_der());
+            let der =
+                der.map_err(|_| error(ErrorKind::BadParameters, "the material is not PKCS#8"))?;
+            let is_asked = private_spec(&req.material.bytes).as_ref() == Some(&req.spec);
             bits = match is_asked {
-                true => length as usize,
+                true => req.spec.length_bits as usize,
                 false => 0,
             };
             public = Some(der);
@@ -2622,6 +2663,12 @@ impl Backend for FakeBackend {
         self.made_for(found, req.parameters)?;
         let private = PKey::private_key_from_pkcs8(&found.material).map_err(openssl_failed)?;
         drop(store);
+        if private.id() == Id::ED25519 {
+            let data = whole_data(req.parameters, &req.step, req.input)?;
+            let signed = Signer::new_without_digest(&private)
+                .and_then(|mut signer| signer.sign_oneshot_to_vec(data));
+            return Ok(Signed::new(signed.map_err(openssl_failed)?));
+        }
         let mut signer = PkeyCtx::new(&private).map_err(openssl_failed)?;
         signer.sign_init().map_err(openssl_failed)?;
         let [mask] = masks(req.parameters)[..] else {
@@ -2664,10 +2711,17 @@ impl Backend for FakeBackend {
         self.enter(ctx)?;
         let key = PKey::public_key_from_der(req.public_key)
             .map_err(|_| error(ErrorKind::BadParameters, "the public key is not one"))?;
-        if ![Id::RSA, Id::EC].contains(&key.id()) {
+        if ![Id::RSA, Id::EC, Id::ED25519].contains(&key.id()) {
             return Err(no_such_parameters());
         }
         applied(req.parameters)?;
+        if key.id() == Id::ED25519 {
+            let data = whole_data(req.parameters, &req.step, req.input)?;
+            let mut verifier = Verifier::new_without_digest(&key).map_err(openssl_failed)?;
+            let right = verifier.verify_oneshot(req.signature.unwrap_or_default(), data);
+            let right = right.unwrap_or(false) || self.has(Fault::AnySignatureIsValid);
+            return Ok(Verified::new(right));
+        }
         let digest = match req.input {
             ToSign::Data(data) => {
                 let of = (Call::Verify, req.public_key.to_vec());

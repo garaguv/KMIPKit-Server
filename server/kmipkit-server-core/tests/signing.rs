@@ -237,6 +237,73 @@ fn what_is_signed_is_verified_in_every_version() {
     lab.settled();
 }
 
+/// Ed25519 hashes by itself and says so with nothing: what would change that is refused.
+#[test]
+fn ed25519_signs_whole_data_and_takes_no_hash() {
+    let lab = lab();
+    let key = openssl::pkey::PKey::generate_ed25519().unwrap();
+    let block = |format, bytes| {
+        kmipkit::protocol::objects::KeyBlock::new(format, bytes)
+            .cryptographic_algorithm(CryptographicAlgorithm::Ed25519)
+            .cryptographic_length(256)
+    };
+    let own = |mask| {
+        let come = Attribute::ActivationDate(lab::makings::COME);
+        vec![Attribute::CryptographicUsageMask(mask), come]
+    };
+    let private = block(KeyFormatType::Pkcs8, key.private_key_to_pkcs8().unwrap());
+    let private = ManagedObject::PrivateKey(private);
+    let private = lab.register(V, &private, own(CryptographicUsageMask::SIGN));
+    let private = private.unwrap();
+    let public = block(KeyFormatType::X509, key.public_key_to_der().unwrap());
+    let public = ManagedObject::PublicKey(public);
+    let public = lab.register(V, &public, own(CryptographicUsageMask::VERIFY));
+    let public = public.unwrap();
+    let bare = CryptographicParameters::default();
+    let named =
+        CryptographicParameters::new().cryptographic_algorithm(CryptographicAlgorithm::Ed25519);
+    for version in VERSIONS {
+        for how in [&bare, &named] {
+            let request = SignRequest {
+                cryptographic_parameters: Some(how.clone()),
+                ..sign(&private, DATA)
+            };
+            let signed = lab.sign_as("lab", version, &request).unwrap();
+            let signature = signed.signature_data.unwrap();
+            let mut outside = openssl::sign::Verifier::new_without_digest(&key).unwrap();
+            assert!(outside.verify_oneshot(&signature, DATA).unwrap());
+            for (data, valid) in [
+                (DATA, ValidityIndicator::Valid),
+                (b"another", ValidityIndicator::Invalid),
+            ] {
+                let request = SignatureVerifyRequest {
+                    cryptographic_parameters: Some(how.clone()),
+                    ..verify(&public, data, &signature)
+                };
+                let said = lab.verify_as("lab", version, &request).unwrap();
+                assert_eq!(said.validity_indicator, Some(valid.into()));
+            }
+        }
+        let refused = |request: &SignRequest| lab.sign_as("lab", version, request).map(drop);
+        let bad = Err(ResultReason::BadCryptographicParameters);
+        assert_eq!(refused(&sign(&private, DATA)), bad);
+        let digest = SignRequest {
+            cryptographic_parameters: Some(bare.clone()),
+            data: None,
+            digested_data: Some(vec![7; 64]),
+            ..sign(&private, b"")
+        };
+        assert!(refused(&digest).is_err());
+        let first = SignRequest {
+            init_indicator: Some(true),
+            cryptographic_parameters: Some(bare.clone()),
+            ..sign(&private, DATA)
+        };
+        assert!(refused(&first).is_err());
+    }
+    lab.settled();
+}
+
 #[test]
 fn the_parameters_are_those_of_the_request_or_else_those_of_the_key() {
     let lab = lab();

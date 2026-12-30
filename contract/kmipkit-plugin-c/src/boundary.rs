@@ -216,6 +216,8 @@ of_the_header! {
         derives_count: usize,
         derives_with: *const kmipkit_derive_with,
         derives_with_count: usize,
+        curves: *const u32,
+        curves_count: usize,
     }
     struct kmipkit_material {
         size: usize,
@@ -1043,6 +1045,12 @@ unsafe fn read_capabilities(given: *const kmipkit_capabilities) -> Read<Capabili
     for method in unsafe { list(given.derives, given.derives_count, "derives") }? {
         let method = one_of(&METHODS, method, "derives")?;
         capabilities.derives.push(method);
+    }
+    // SAFETY: as above.
+    for curve in unsafe { list(given.curves, given.curves_count, "curves") }? {
+        capabilities
+            .curves
+            .push(needed(enumerated(curve), "curves")?);
     }
     let with = (given.derives_with, given.derives_with_count);
     // SAFETY: as above.

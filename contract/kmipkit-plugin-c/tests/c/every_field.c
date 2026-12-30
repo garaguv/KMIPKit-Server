@@ -250,6 +250,7 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
                                        KMIPKIT_DERIVE_EMV_SESSION_KEY};
     static const kmipkit_derive_with derives_with[] = {
         {KMIPKIT_DERIVE_COUNTER, KMIPKIT_FUNCTION_CMAC}};
+    static const uint32_t curves[] = {KMIPKIT_RECOMMENDED_CURVE_SECP256K1, 0x12345};
     static const kmipkit_cipher_mac cipher_macs[] = {
         {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_AES, KMIPKIT_BLOCK_CIPHER_MODE_CMAC, 0},
         {KMIPKIT_CRYPTOGRAPHIC_ALGORITHM_3DES, KMIPKIT_BLOCK_CIPHER_MODE_CBC_MAC,
@@ -303,6 +304,8 @@ static uint32_t capabilities(void *backend, kmipkit_call *call)
     can.cipher_macs_count = 3;
     can.derives = derives;
     can.derives_count = 3;
+    can.curves = curves;
+    can.curves_count = 2;
     can.derives_with = derives_with;
     can.derives_with_count = 1;
     call->capabilities(call, &can);

@@ -170,10 +170,11 @@ fn error(kind: ErrorKind, detail: impl Into<String>) -> BackendError {
 
 /// The private keys the plugin keeps: those the server converts to and
 /// from the formats of KMIP.
-const PRIVATE: [CryptographicAlgorithm; 3] = [
+const PRIVATE: [CryptographicAlgorithm; 4] = [
     CryptographicAlgorithm::Rsa,
     CryptographicAlgorithm::Ec,
     CryptographicAlgorithm::Dsa,
+    CryptographicAlgorithm::Ed25519,
 ];
 
 /// What is done with long data.
@@ -420,18 +421,26 @@ impl Backend for SoftwareBackend {
             private(Call::ImportKey, algorithm, &[]);
         }
         let curves = signature::CURVES.map(|(_, _, bits)| bits);
+        let mut every_curve: Vec<u32> = signature::curves().map(|(_, _, bits)| *bits).collect();
+        every_curve.sort_unstable();
+        every_curve.dedup();
         private(
             Call::CreateKeyPair,
             CryptographicAlgorithm::Rsa,
             &signature::RSA_MADE,
         );
-        private(Call::CreateKeyPair, CryptographicAlgorithm::Ec, &curves);
-        for call in [
-            Call::Sign,
-            Call::Verify,
-            Call::Encapsulate,
-            Call::Decapsulate,
-        ] {
+        private(
+            Call::CreateKeyPair,
+            CryptographicAlgorithm::Ec,
+            &every_curve,
+        );
+        private(Call::CreateKeyPair, CryptographicAlgorithm::Ed25519, &[256]);
+        for call in [Call::Sign, Call::Verify] {
+            private(call, CryptographicAlgorithm::Rsa, &[]);
+            private(call, CryptographicAlgorithm::Ec, &every_curve);
+            private(call, CryptographicAlgorithm::Ed25519, &[256]);
+        }
+        for call in [Call::Encapsulate, Call::Decapsulate] {
             private(call, CryptographicAlgorithm::Rsa, &[]);
             private(call, CryptographicAlgorithm::Ec, &curves);
         }
@@ -469,6 +478,9 @@ impl Backend for SoftwareBackend {
         capabilities.unwraps.clone_from(&capabilities.wraps);
         capabilities.headers = true;
         capabilities.derives = derive::METHODS.to_vec();
+        capabilities.curves = signature::OTHER_CURVES
+            .map(|(curve, ..)| curve.into())
+            .to_vec();
         let ciphers = [
             CryptographicAlgorithm::Aes,
             CryptographicAlgorithm::TripleDes,
@@ -573,7 +585,7 @@ impl Backend for SoftwareBackend {
                 let known = PRIVATE
                     .iter()
                     .find(|it| spec.algorithm == Some((**it).into()));
-                let curve = |curve| signature::CURVES.iter().any(|(known, ..)| curve == *known);
+                let curve = |curve| signature::curves().any(|(known, ..)| curve == *known);
                 let keeps = match known {
                     Some(CryptographicAlgorithm::Ec) => spec.curve.is_some_and(curve),
                     Some(_) => spec.curve.is_none(),
@@ -831,6 +843,9 @@ impl Backend for SoftwareBackend {
             ));
         }
         let key = private_key(&opened.material)?;
+        if key.key.id() == openssl::pkey::Id::ED25519 {
+            return Ok(Signed::new(key.sign_ed25519(req)?));
+        }
         let hashed = signatures::hashed(
             &self.streams,
             &Input {

@@ -209,6 +209,7 @@ streams:
 
 key_pairs:
   rsa_max_bits: 4096
+  other_curves: []
 
 signatures:
   verify_sha1: true
@@ -1122,6 +1123,7 @@ The block is optional.
 | Setting | Default | What it is |
 |---|---|---|
 | `rsa_max_bits` | 4096 | The largest RSA key a client may have made. More is *Server Limit Exceeded*. Finding the two primes takes a processor for longer the larger the key is, and a client may ask again and again: where this was written, 4096 bits took up to half a second and 8192 up to eleven ([decision 0033](decisions/0033-key-pairs-and-signatures.md)). The plugin has its own list besides ([`plugin-software.md`](plugin-software.md)). A key that is registered is not held to it. From 1 to 8192, the largest RSA key the server reads: less than 2048, and no RSA key is made |
+| `other_curves` | none | Curves on which private keys may be made, registered and used to sign, besides P-224, P-256, P-384 and P-521: `BRAINPOOLP256R1`, `BRAINPOOLP384R1`, `BRAINPOOLP512R1` and `SECP256K1`. NIST SP 800-186, appendix H, allows those of Brainpool "for interoperability reasons" and secp256k1 for "blockchain-related applications", and recommends none, so they are off ([decision 0119](decisions/0119-more-curves-and-sha-3.md)). A public key on any of them is registered and verifies, whatever this says |
 
 ## `signatures`: what is verified
 
@@ -1191,7 +1193,7 @@ authorities:
 | Setting | Default | What it is |
 |---|---|---|
 | `name` | none | Its name, of your choice, for the log and the audit trail |
-| `certificate_file` | none | Its certificate, in PEM, and nothing else. It is of an authority (`CA:TRUE`), of RSA from 2048 bits or on P-256, P-384 or P-521. No certificate lasts longer than it |
+| `certificate_file` | none | Its certificate, in PEM, and nothing else. It is of an authority (`CA:TRUE`), of RSA from 2048 bits, on P-256, P-384 or P-521, or of Ed25519. No certificate lasts longer than it |
 | `key` | none | The *Unique Identifier* of its private key, an object of this server: Active, with *Certificate Sign* in its mask, not *Extractable* and with no *Usage Limits*. **From then on it only certifies**, for its owner too |
 | `clients` | none | The names of the clients that may certify with it. Each needs `Certify` or `ReCertify` in its `operations` too. All of them are of one [tenant](tenants.md), which is that of the key |
 | `max_days` | 90 | The most days a certificate lasts, and how many one lasts if the client does not say. From 1 to 36500 |

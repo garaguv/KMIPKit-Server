@@ -61,6 +61,7 @@ mod keys;
 pub(super) mod ml_kem;
 mod pgp;
 
+pub use keys::APART;
 pub(super) use keys::{algorithm_of, bits_of, curve_for, curve_of, public_key_hash};
 
 /// What a *Register* brings, taken apart.

@@ -518,6 +518,10 @@ struct kmipkit_capabilities {
      * has both. */
     const kmipkit_derive_with *derives_with;
     size_t derives_with_count;
+    /* The curves of your private keys, besides P-256, P-384 and P-521:
+     * KMIPKIT_RECOMMENDED_CURVE_. You are asked for a key on no other. */
+    const uint32_t *curves;
+    size_t curves_count;
 };
 
 /* --- Keys ------------------------------------------------------------------ */

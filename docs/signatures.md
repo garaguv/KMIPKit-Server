@@ -32,7 +32,7 @@ or neither is, whatever is cut in between ([`journal.md`](journal.md)).
 
 | | |
 |---|---|
-| **What the request must say** | The *Cryptographic Algorithm*: `RSA`, `EC` or, in KMIP 3.0, `ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024`, whose name says it all. For RSA, the *Cryptographic Length*. For EC, the curve, in the *Cryptographic Domain Parameters*, or the length of the curve. And the *Cryptographic Usage Mask* of each key |
+| **What the request must say** | The *Cryptographic Algorithm*: `RSA`, `EC`, `Ed25519` or, in KMIP 3.0, `ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024`, whose name says it all. For RSA, the *Cryptographic Length*. For EC, the curve, in the *Cryptographic Domain Parameters*, or the length of the curve. And the *Cryptographic Usage Mask* of each key |
 | **What must be the same in both keys** | The algorithm, the length, the *Cryptographic Domain Parameters* and the *Cryptographic Parameters* (KMIP 2.1, section 6.1.9, table 191). But the two keys of ML-KEM [have not the same length](objects.md#the-formats-of-a-key): it may be left out, or said for each key, and not in the *Common Attributes*. Said for one key alone, they are of both. Said differently, the request is refused |
 | **Where a value is taken from** | The attributes of the key itself come before the *Common Attributes*. Of an attribute that may have several values, both are taken |
 | **What the server adds** | A link from each key to the other, the *Key Format Type*, the *Original Creation Date* and the *Random Number Generator*; the *Digest* of the public key, and that of the private one if the backend gives it |
@@ -40,7 +40,7 @@ or neither is, whatever is cut in between ([`journal.md`](journal.md)).
 | What is wrong | The answer, in every version |
 |---|---|
 | Something of the first row is missing | *Invalid Field* |
-| Another algorithm; `ECDSA`, which is what the key does: it is made as `EC`; a curve that is not P-256, P-384 or P-521; a length that is not that of the curve or of the key of ML-KEM; the *Cryptographic Domain Parameters* of a pair of ML-KEM; the two keys say different things | *Invalid Attribute Value* |
+| Another algorithm; `ECDSA`, which is what the key does: it is made as `EC`; a curve that the server lacks, or that [`key_pairs.other_curves`](configuration.md#key_pairs-what-create-key-pair-may-ask) does not turn on; a length that is not that of the curve or of the key of ML-KEM; the *Cryptographic Domain Parameters* of a pair of ML-KEM; the two keys say different things | *Invalid Attribute Value* |
 | RSA longer than `key_pairs.rsa_max_bits` | *Server Limit Exceeded* |
 | ML-KEM, and the server runs with an OpenSSL older than 3.5 | *Feature Not Supported* |
 | A key the backend does not make | *Unsupported Cryptographic Parameters* |
@@ -64,6 +64,10 @@ itself. To destroy the public one touches nothing in the backend.
 *Register* and the *Cryptographic Parameters* take either name, because the
 key is there and says what it is: the object has `EC` as its *Cryptographic
 Algorithm* ([`objects.md`](objects.md)). *Create Key Pair* has nothing but the name, and takes `EC` alone.
+
+**The curves** are P-224, P-256, P-384 and P-521, and those of Brainpool and secp256k1 if the operator turns them on. With the *Cryptographic Length* alone it is one of the
+first four; the rest are asked for by their name, in the *Cryptographic Domain Parameters* ([decision 0119](decisions/0119-more-curves-and-sha-3.md)). A public key on any of
+them verifies, always.
 
 ## Which key
 
@@ -101,6 +105,7 @@ agree.
 | RSA | *Hashing Algorithm* and *Padding Method* (*PKCS1 v1.5* or *PSS*) | *Bad Cryptographic Parameters* |
 | RSA with PSS | *Mask Generator*, its *Hashing Algorithm* and the *Salt Length* | **To sign:** MGF1 with the hash of the data, and a salt as long as that hash. **To verify:** the salt is found in the signature, and the hash of the mask is tried with that of the data and with SHA-1, or with that of the data alone if `signatures.verify_sha1` is `false`. A mask with any other hash has to be said: without it the signature is *Invalid* |
 | EC | *Hashing Algorithm*. The *Cryptographic Algorithm* may be `EC` or `ECDSA` | *Bad Cryptographic Parameters* |
+| Ed25519 | Nothing. It signs whole *Data*, in one request | A *Hashing Algorithm*, or a *Padding Method*, is *Bad Cryptographic Parameters*. *Digested Data* is *Unsupported Cryptographic Parameters* |
 
 - **This is not the default KMIP writes for PSS**, which is a mask with
   SHA-1 and a salt of 64 bytes (KMIP 2.1, section 4.16, table 59). Here
@@ -199,7 +204,7 @@ and a *Re-key Key Pair* for those and for the two it replaces.
 
 ## What it does not do yet
 
-- No Ed25519, no DSA, no curve of others (secp256k1), and none of the
+- No Ed448, no DSA, no curve besides [those above](#making-a-pair), and none of the
   algorithms after quantum computers that KMIP 3.0 names.
 - No MAC of ISO 9797-1 but the first, and no CMAC with the PKCS#11 plugin nor with the KMIP
   bridge. *Hash* is in [`hash.md`](hash.md), and RSA that encrypts in

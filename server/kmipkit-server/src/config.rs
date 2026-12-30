@@ -890,6 +890,16 @@ pub fn read(file: Node, folder: &Path, plugins: &[BuiltIn], lab: bool) -> Result
         if let Some(bits) = pairs.number("rsa_max_bits", 8192)? {
             core.rsa_most_bits = bits as u32;
         }
+        for named in pairs.texts("other_curves")? {
+            let known = core::OTHER_CURVES
+                .iter()
+                .find(|curve| curve.name() == named);
+            let wrong = || {
+                let all = core::OTHER_CURVES.map(|curve| curve.name()).join(", ");
+                pairs.wrong("other_curves", &format!("not one of {all}"))
+            };
+            core.other_curves.push(*known.ok_or_else(wrong)?);
+        }
         pairs.end()?;
     }
 

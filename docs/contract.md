@@ -617,6 +617,7 @@ same settings, but for the libraries in `loaded`.
 | `oaep` | The ways its private keys undo RSA with *OAEP*, if not all |
 | `identity` | Which backend it is: [below](#which-backend-it-is) |
 | `wraps`, `unwraps` | The forms in which it gives and takes a wrapped key: [above](#keys-that-leave-and-come-wrapped). `supports` has the calls |
+| `curves` | The curves of its private keys besides P-256, P-384 and P-521. `supports` has their bits, and three curves have 256: the server asks for none that is not here |
 | `derives`, `derives_with` | The methods with which it derives a key, and the functions of the modes of SP 800-108: [above](#keys-that-are-derived) |
 | `headers` | Whether it hears what a key block says of a new key |
 

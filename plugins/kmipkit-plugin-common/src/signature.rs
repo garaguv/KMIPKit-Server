@@ -1,8 +1,8 @@
 //! Signatures: how a request asks for one, checked, and OpenSSL hashing and
 //! verifying (decision 0033).
 //!
-//! RSA with PKCS#1 v1.5 or PSS, and a curve of NIST with ECDSA, both with
-//! SHA-224, SHA-256, SHA-384 or SHA-512. SHA-1 and RSA of less than 2048
+//! RSA with PKCS#1 v1.5 or PSS, and a curve with ECDSA, both with SHA-224, SHA-256,
+//! SHA-384, SHA-512 or the four of SHA-3; and Ed25519. SHA-1 and RSA of less than 2048
 //! bits verify and never sign: NIST SP 800-131A Rev. 2, sections 3 and 9,
 //! allows them for "legacy use" alone.
 
@@ -21,7 +21,7 @@ use openssl::nid::Nid;
 use openssl::pkey::{HasPublic, Id, PKey, PKeyRef, Public};
 use openssl::pkey_ctx::{PkeyCtx, PkeyCtxRef};
 use openssl::rsa::Padding;
-use openssl::sign::RsaPssSaltlen;
+use openssl::sign::{RsaPssSaltlen, Verifier};
 
 use crate::error;
 use crate::ml_kem::Set;
@@ -38,6 +38,33 @@ pub const CURVES: [(RecommendedCurve, Nid, u32); 3] = [
     (RecommendedCurve::P384, Nid::SECP384R1, 384),
     (RecommendedCurve::P521, Nid::SECP521R1, 521),
 ];
+
+/// The curves of the plugins that have no other limit than OpenSSL, beside those: P-224, those of
+/// Brainpool (RFC 5639) and secp256k1 (SEC 2).
+pub const OTHER_CURVES: [(RecommendedCurve, Nid, u32); 5] = [
+    (RecommendedCurve::P224, Nid::SECP224R1, 224),
+    (
+        RecommendedCurve::Brainpoolp256r1,
+        Nid::BRAINPOOL_P256R1,
+        256,
+    ),
+    (
+        RecommendedCurve::Brainpoolp384r1,
+        Nid::BRAINPOOL_P384R1,
+        384,
+    ),
+    (
+        RecommendedCurve::Brainpoolp512r1,
+        Nid::BRAINPOOL_P512R1,
+        512,
+    ),
+    (RecommendedCurve::Secp256k1, Nid::SECP256K1, 256),
+];
+
+/// All of them.
+pub fn curves() -> impl Iterator<Item = &'static (RecommendedCurve, Nid, u32)> {
+    CURVES.iter().chain(&OTHER_CURVES)
+}
 
 /// A hash, as OpenSSL has it.
 #[derive(Clone, Copy)]
@@ -70,7 +97,7 @@ const fn hash(
     }
 }
 
-const HASHES: [Hash; 5] = [
+const HASHES: [Hash; 9] = [
     hash(HashingAlgorithm::Sha1, 20, MessageDigest::sha1, Md::sha1),
     hash(
         HashingAlgorithm::Sha224,
@@ -96,6 +123,30 @@ const HASHES: [Hash; 5] = [
         MessageDigest::sha512,
         Md::sha512,
     ),
+    hash(
+        HashingAlgorithm::Sha3_224,
+        28,
+        MessageDigest::sha3_224,
+        Md::sha3_224,
+    ),
+    hash(
+        HashingAlgorithm::Sha3_256,
+        32,
+        MessageDigest::sha3_256,
+        Md::sha3_256,
+    ),
+    hash(
+        HashingAlgorithm::Sha3_384,
+        48,
+        MessageDigest::sha3_384,
+        Md::sha3_384,
+    ),
+    hash(
+        HashingAlgorithm::Sha3_512,
+        64,
+        MessageDigest::sha3_512,
+        Md::sha3_512,
+    ),
 ];
 
 fn unsupported(detail: impl Into<String>) -> BackendError {
@@ -117,6 +168,7 @@ pub fn spec_of<T: HasPublic>(key: &PKeyRef<T>) -> Option<KeySpec> {
     let (algorithm, curve) = match key.id() {
         Id::RSA => (CryptographicAlgorithm::Rsa, None),
         Id::EC => (CryptographicAlgorithm::Ec, Some(curve_of(key)?)),
+        Id::ED25519 => (CryptographicAlgorithm::Ed25519, None),
         // Its length is that of the private half, whichever this is.
         _ => {
             let set = Set::of(key)?;
@@ -136,7 +188,7 @@ pub fn spec_of<T: HasPublic>(key: &PKeyRef<T>) -> Option<KeySpec> {
 /// The curve of a key, if it is one of the plugins'.
 fn curve_of<T: HasPublic>(key: &PKeyRef<T>) -> Option<RecommendedCurve> {
     let nid = key.ec_key().ok()?.group().curve_name()?;
-    let curve = CURVES.iter().find(|(_, known, _)| *known == nid)?;
+    let curve = curves().find(|(_, known, _)| *known == nid)?;
     Some(curve.0)
 }
 
@@ -200,6 +252,25 @@ pub fn applied_to_a_mac(parameters: &CryptographicParameters) -> Result<(), Back
     applied(parameters)
 }
 
+/// What Ed25519 signs: the data itself, whole, with no hash that anybody says (RFC 8032, section
+/// 5.1.6). It goes twice through the data, so none comes in pieces.
+pub fn of_ed25519<'a>(
+    parameters: &CryptographicParameters,
+    step: &Step,
+    input: ToSign<'a>,
+) -> Result<&'a [u8], BackendError> {
+    if parameters.cryptographic_algorithm != Some(CryptographicAlgorithm::Ed25519.into())
+        || parameters.hashing_algorithm.is_some()
+    {
+        return Err(bad("a key of Ed25519 signs with Ed25519, and with no hash"));
+    }
+    applied(parameters)?;
+    match (step, input) {
+        (Step::Whole, ToSign::Data(data)) => Ok(data),
+        _ => Err(unsupported("Ed25519 signs whole data, and no digest")),
+    }
+}
+
 /// The parameters of a request, checked against the key.
 #[derive(Clone, Copy)]
 pub struct Plan {
@@ -233,9 +304,7 @@ impl Plan {
         let known = |(curve, ..): &(RecommendedCurve, Nid, u32)| key.curve == Some((*curve).into());
         let algorithm = match key.algorithm.and_then(Enumerated::known) {
             Some(CryptographicAlgorithm::Rsa) => CryptographicAlgorithm::Rsa,
-            Some(CryptographicAlgorithm::Ec) if CURVES.iter().any(known) => {
-                CryptographicAlgorithm::Ec
-            }
+            Some(CryptographicAlgorithm::Ec) if curves().any(known) => CryptographicAlgorithm::Ec,
             _ => return Err(other_key()),
         };
         if !parameters
@@ -443,6 +512,14 @@ pub fn verify<W: From<Hashing> + TryInto<Hashing>>(
     req: &Verify<'_>,
 ) -> Result<Verified, BackendError> {
     let (key, spec) = public_key(req.public_key)?;
+    if key.id() == Id::ED25519 {
+        let data = of_ed25519(req.parameters, &req.step, req.input)?;
+        let signature = req.signature.unwrap_or_default();
+        let mut verifier = Verifier::new_without_digest(&key).map_err(failed)?;
+        // What cannot be read as a signature is a wrong one.
+        let valid = verifier.verify_oneshot(signature, data).unwrap_or(false);
+        return Ok(Verified::new(valid));
+    }
     let request = Input {
         of: req.public_key,
         signs: false,

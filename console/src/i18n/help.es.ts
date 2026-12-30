@@ -2556,6 +2556,29 @@ export const es: Help = {
         "Cuanto más grande es, más tiempo ocupa un procesador crearla. Con menos de 2048 no se crea ninguna clave RSA. A una que se registra no se le aplica.",
       ],
     },
+    "key_pairs.other_curves": {
+      summary: [
+        "The curves that NIST allows and does not recommend, for private keys.",
+        "Las curvas que NIST permite y no recomienda, para claves privadas.",
+      ],
+      description: [
+        "They are made, registered and sign only if they are written here. With a public key on one of them the server verifies always. If the backend has not one of them, it is refused all the same.",
+        "Solo se crean, se registran y firman si están escritas aquí. Con una clave pública sobre cualquiera de ellas el servidor verifica siempre. Si el backend no tiene alguna, se rechaza igualmente.",
+      ],
+      without: [
+        "There are P-224, P-256, P-384 and P-521 alone, and Ed25519.",
+        "Solo hay P-224, P-256, P-384 y P-521, y Ed25519.",
+      ],
+    },
+    "key_pairs.other_curves[]": {
+      summary: ["A curve, by its name in KMIP.", "Una curva, por su nombre en KMIP."],
+      values: {
+        BRAINPOOLP256R1: ["Of Brainpool, of 256 bits.", "De Brainpool, de 256 bits."],
+        BRAINPOOLP384R1: ["Of Brainpool, of 384 bits.", "De Brainpool, de 384 bits."],
+        BRAINPOOLP512R1: ["Of Brainpool, of 512 bits.", "De Brainpool, de 512 bits."],
+        SECP256K1: ["That of Bitcoin and of others like it.", "La de Bitcoin y otros parecidos."],
+      },
+    },
     signatures: {
       title: ["What is verified", "Lo que se verifica"],
       summary: ["What is verified.", "Lo que se verifica."],

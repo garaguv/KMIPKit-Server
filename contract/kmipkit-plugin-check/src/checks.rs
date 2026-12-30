@@ -86,6 +86,7 @@ macro_rules! ensure {
 // After the macro it uses.
 mod brought;
 mod cipher_macs;
+mod curves;
 mod derived;
 mod endurance;
 mod wrapped;
@@ -2341,6 +2342,7 @@ fn signatures(run: &mut Run<'_>) -> Checked {
             tried += usize::from(verify_with(run, kind)?);
         }
     }
+    tried += curves::other_curves(run)?;
     tried += usize::from(oaep(run)?);
     let declared = [Call::CreateKeyPair, Call::Sign, Call::Verify];
     if tried == 0 && !declared.into_iter().any(|call| run.declares(call)) {
@@ -2730,9 +2732,12 @@ fn sign_with(
         let first = format!("sign, the first piece of long data with {name},");
         let begin = sign(Step::Begin, ToSign::Data(&data[..10]));
         let Some(stream) = begun(&first, begin, |signed| signed.stream)? else {
-            notes.push(format!(
-                "the backend does not sign long data in pieces with {name}"
-            ));
+            // What hashes by itself takes the data whole.
+            if scheme.hashes() {
+                notes.push(format!(
+                    "the backend does not sign long data in pieces with {name}"
+                ));
+            }
             continue;
         };
         let middle = format!("sign, a middle piece of long data with {name},");
@@ -2871,6 +2876,7 @@ fn verify_with(run: &mut Run<'_>, kind: KeyKind) -> Result<bool, Stop> {
         let input = ToSign::Data(&data[..60]);
         let begin = verify(&scheme.parameters, Step::Begin, &public, input, None);
         match begun(&first, begin, |verified| verified.stream)? {
+            None if !scheme.hashes() => {}
             None => notes.push(format!(
                 "the backend does not verify long data in pieces with {name}"
             )),

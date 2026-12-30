@@ -39,6 +39,7 @@ use super::crypt::{
     Correlation, GoesOn, Part, Piece, Place, Stream, Use, given, key_of, name_of, no_such_stream,
 };
 use super::operations::{first, invalid, named, refusal, too_large};
+use super::pairs::is_on_one_of_them;
 use super::{Core, attributes, backend_refusal, catalogue_refusal, journal, key_block, material};
 use crate::door::Call;
 
@@ -133,6 +134,19 @@ where
     }
 }
 
+/// KMIP 3.0 has these for the algorithms this server does not sign with. Asked and not done is
+/// refused, and never passed over.
+fn not_applied(said: &CryptographicParameters) -> Result<(), Refusal> {
+    let flags = [said.deterministic, said.internal, said.external_mu];
+    match flags.contains(&Some(true)) || said.context_string.is_some() || said.random.is_some() {
+        false => Ok(()),
+        true => Err(unsupported(
+            "this server signs with no Deterministic, Internal, External Mu, Context String or \
+             Random",
+        )),
+    }
+}
+
 /// How a request signs, in the one form a plugin is told
 /// (`kmipkit_plugin::Sign`), or why it cannot.
 ///
@@ -175,8 +189,29 @@ pub(super) fn settled(
         return Err(bad("the parameters name another algorithm than the key's"));
     }
     // A DSA key is registered and given, and nothing else.
-    if ![CryptographicAlgorithm::Rsa, CryptographicAlgorithm::Ec].contains(&key) {
-        return Err(unsupported("this server signs with RSA and EC keys"));
+    let signs_with = [
+        CryptographicAlgorithm::Rsa,
+        CryptographicAlgorithm::Ec,
+        CryptographicAlgorithm::Ed25519,
+    ];
+    if !signs_with.contains(&key) {
+        return Err(unsupported(
+            "this server signs with RSA, EC and Ed25519 keys",
+        ));
+    }
+    not_applied(said)?;
+    if key == CryptographicAlgorithm::Ed25519 {
+        // It hashes the data itself, twice, and says with nothing how (FIPS 186-5, section 7.6).
+        // Asked and not done is refused.
+        if hash.is_some() || said.hashing_algorithm.is_some() || said.padding_method.is_some() {
+            return Err(bad(
+                "Ed25519 has no Hashing Algorithm nor Padding Method: it signs the data",
+            ));
+        }
+        return Ok(CryptographicParameters {
+            cryptographic_algorithm: Some(key.into()),
+            ..CryptographicParameters::default()
+        });
     }
 
     let hash = one(said.hashing_algorithm, hash, "Hashing Algorithm")?
@@ -198,15 +233,6 @@ pub(super) fn settled(
         hashing_algorithm: Some(hash),
         ..CryptographicParameters::default()
     };
-    // KMIP 3.0 has these for the algorithms this server does not sign with.
-    // Asked and not done is refused, and never passed over.
-    let flags = [said.deterministic, said.internal, said.external_mu];
-    if flags.contains(&Some(true)) || said.context_string.is_some() || said.random.is_some() {
-        return Err(unsupported(
-            "this server signs with no Deterministic, Internal, External Mu, Context String or \
-             Random",
-        ));
-    }
     if key != CryptographicAlgorithm::Rsa {
         return Ok(settled);
     }
@@ -651,6 +677,9 @@ impl Core {
             }
             let signs = piece.what == Use::Sign;
             let settled = settled(said, kept, signs, self.settings.verify_sha1)?;
+            if signs {
+                is_on_one_of_them(kept, &self.settings)?;
+            }
             attributes::made_for(kept, &settled)?;
             let bytes = settled.hashing_algorithm.and_then(digest_bytes);
             if asked.digested && bytes != i32::try_from(asked.data.len()).ok() {
@@ -1008,6 +1037,7 @@ mod tests {
     #[test]
     fn what_is_missing_or_contradicts_is_bad_and_what_is_weak_is_not_done() {
         let (rsa, ec) = (key(A::Rsa, 2048), key(A::Ec, 256));
+        let ed25519 = key(A::Ed25519, 256);
         let pkcs1 = told(A::Rsa, H::Sha256, Some(P::Pkcs1V1_5));
         let bad = Err(R::BadCryptographicParameters);
         for (said, key) in [
@@ -1017,6 +1047,8 @@ mod tests {
             (named(S::RsassaPss), &rsa),
             (pkcs1.clone(), &ec),
             (named(S::EcdsaWithSha256), &rsa),
+            // It has no hash that anybody says.
+            (told(A::Ed25519, H::Sha512, None), &ed25519),
             (
                 Parameters {
                     hashing_algorithm: Some(H::Sha512.into()),
@@ -1047,7 +1079,7 @@ mod tests {
         let oaep = told(A::Rsa, H::Sha256, Some(P::Oaep));
         for (said, key) in [
             (told(A::Dsa, H::Sha256, None), key(A::Dsa, 2048)),
-            (told(A::Ed25519, H::Sha512, None), key(A::Ed25519, 256)),
+            (told(A::Ed448, H::Sha512, None), key(A::Ed448, 456)),
             (oaep, rsa.clone()),
         ] {
             assert_eq!(sign(&said, &key), not_done, "{said:?}");

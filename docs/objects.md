@@ -88,7 +88,7 @@ An object is kept in two parts
 | A symmetric key | *Raw*, *Transparent Symmetric Key* | The key in the backend |
 | A secret datum | *Raw*, *Opaque* | Its bytes in the backend; its *Secret Data Type* in the catalogue |
 | An opaque object | — | Its bytes in the backend; its *Opaque Data Type* in the catalogue |
-| A private key | Of RSA: *PKCS#1*, *PKCS#8*, *Transparent RSA Private Key*. Of DSA: *Transparent DSA Private Key*, *PKCS#8*. Of EC, on P-256, P-384 and P-521: *Transparent EC Private Key*, *PKCS#8* | The key in the backend, as its PKCS#8 |
+| A private key | Of RSA: *PKCS#1*, *PKCS#8*, *Transparent RSA Private Key*. Of DSA: *Transparent DSA Private Key*, *PKCS#8*. Of EC, on [one of its curves](signatures.md#making-a-pair): *Transparent EC Private Key*, *PKCS#8*. Of Ed25519: *PKCS#8* | The key in the backend, as its PKCS#8 |
 | A public key | *PKCS#1*, *X.509*, and the four *Transparent* public formats (RSA, DSA, DH, EC) | The catalogue |
 | A certificate | X.509 | The catalogue |
 | A certificate request | PKCS#10, in DER or in PEM, and nothing with it. Not CRMF | The catalogue |
@@ -145,8 +145,8 @@ An object is kept in two parts
 
 ### The formats of a key
 
-The server reads an RSA key, a DSA key, a key on the curves P-256, P-384
-and P-521 and, with OpenSSL 3.5 or later, one of ML-KEM, private or public, and gives it in any format of its algorithm
+The server reads an RSA key, a DSA key, a key on the curves P-224, P-256, P-384 and P-521, on three of Brainpool
+and on secp256k1, one of Ed25519 and, with OpenSSL 3.5 or later, one of ML-KEM, private or public, and gives it in any format of its algorithm
 ([decision 0025](decisions/0025-the-formats-of-a-key.md)). OpenSSL reads
 it and writes it: the server parses no key by hand. The first format of
 each row is the default one of KMIP for that key (section 4.26, table
@@ -187,11 +187,11 @@ each row is the default one of KMIP for that key (section 4.26, table
   Field*; an attribute of the request with another, *Invalid Attribute
   Value*. The length of an RSA key is that of its modulus, of a DSA key
   that of its prime `p`, and of a key on a curve that of the curve.
-- **`ECDSA` is taken for `EC`** in a key on P-256, P-384 or P-521, and the
+- **`ECDSA` is taken for `EC`** in a key on a curve that the server reads, and the
   object says `EC`. The *Key Block* of a public key given in the format it
   came in still says what it said. A key on another curve is not read, and
   keeps the name it came with.
-- **KMIP says no default format for ML-KEM**, and its table has no row for it. Here they
+- **KMIP says no default format for ML-KEM nor for Ed25519**, and its table has no row for them. Here they
   are the first of each row, which say the algorithm themselves
   ([decision 0082](decisions/0082-ml-kem.md)).
 - **Each half of an ML-KEM pair has its own length**, in the bits of that key as FIPS
@@ -216,8 +216,8 @@ each row is the default one of KMIP for that key (section 4.26, table
   Supported*. The three values of the Chinese remainder theorem may be
   missing: they are computed.
 - **What this server does not register** is answered *Feature Not
-  Supported*: a private key of another algorithm or curve (DH, Ed25519,
-  secp256k1, ML-DSA, SLH-DSA), a format of another kind of key, *PKCS#12*. *Register*
+  Supported*: a private key of another algorithm or curve (DH, Ed448,
+  X25519, ML-DSA, SLH-DSA), a format of another kind of key, *PKCS#12*. *Register*
   has no *Key Format Type Not Supported* among its errors (section
   6.1.43.1): that one is of a *Get*.
 - **The two halves of a pair are not matched.** A *Link* from a private
@@ -941,9 +941,9 @@ exchanges the roles.
 - No key is replaced by itself when a date comes: a client that asks for it, with *Rotate
   Automatic* and a *Rotate Interval*, is refused.
 - No lease: *Obtain Lease* is not there, and *Lease Time* is only read.
-- No key on another curve than P-256, P-384 and P-521 is converted, nor
-  registered if it is private. No private key but of RSA, of DSA, of EC and of
-  ML-KEM is registered.
+- No key on another curve than those that [the server reads](#the-formats-of-a-key) is converted, nor
+  registered if it is private. No private key but of RSA, of DSA, of EC, of Ed25519 and of
+  ML-KEM is registered. On a curve of Brainpool or secp256k1, only if the operator turns it on: *Feature Not Supported*.
 - The public half of a registered private key is not an object: a client
   registers it too, if it wants it.
 - No key is wrapped with its attributes nor with a *MAC/Signature* of KMIP, and no symmetric one

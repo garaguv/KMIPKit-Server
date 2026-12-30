@@ -14,10 +14,12 @@
 //! | DSA public | *Transparent DSA Public Key*, *X.509* |
 //! | EC private | *Transparent EC Private Key*, *PKCS#8* |
 //! | EC public | *Transparent EC Public Key*, *X.509* |
+//! | Ed25519 private | *PKCS#8* |
+//! | Ed25519 public | *X.509* |
 //! | ML-KEM private | *PKCS#8*, *Seed Private Key* |
 //! | ML-KEM public | *X.509*, *Raw* |
 //!
-//! The curves are P-256, P-384 and P-521 (decision 0033).
+//! The curves are those of [`CURVES`] (decisions 0033 and 0119).
 //!
 //! The defaults are those of KMIP 2.1, section 4.26, table 81 (2.0, the
 //! same section; 3.0, section 4.29). The structures are those of sections
@@ -100,7 +102,7 @@ const FORMATS: [(
     Id,
     &[KeyFormatType],
     &[KeyFormatType],
-); 3] = [
+); 4] = [
     (
         CryptographicAlgorithm::Rsa,
         Id::RSA,
@@ -130,15 +132,54 @@ const FORMATS: [(
         &[KeyFormatType::TransparentEcPrivateKey, KeyFormatType::Pkcs8],
         &[KeyFormatType::TransparentEcPublicKey, KeyFormatType::X509],
     ),
+    // KMIP names no default for it (decision 0119).
+    (
+        CryptographicAlgorithm::Ed25519,
+        Id::ED25519,
+        &[KeyFormatType::Pkcs8],
+        &[KeyFormatType::X509],
+    ),
 ];
 
-/// The curves whose keys are read: those of NIST that KMIP names, from
-/// 128 bits of strength, with the bits of their order.
-const CURVES: [(RecommendedCurve, Nid, i32); 3] = [
+/// The curves whose keys are read, with the bits of their order: those that NIST SP 800-186
+/// recommends and KMIP names, from 112 bits of strength, and then those that it only allows
+/// ([`is_allowed_apart`]). A length that is said with no curve is of one of the first.
+const CURVES: [(RecommendedCurve, Nid, i32); 8] = [
     (RecommendedCurve::P256, Nid::X9_62_PRIME256V1, 256),
     (RecommendedCurve::P384, Nid::SECP384R1, 384),
     (RecommendedCurve::P521, Nid::SECP521R1, 521),
+    (RecommendedCurve::P224, Nid::SECP224R1, 224),
+    (
+        RecommendedCurve::Brainpoolp256r1,
+        Nid::BRAINPOOL_P256R1,
+        256,
+    ),
+    (
+        RecommendedCurve::Brainpoolp384r1,
+        Nid::BRAINPOOL_P384R1,
+        384,
+    ),
+    (
+        RecommendedCurve::Brainpoolp512r1,
+        Nid::BRAINPOOL_P512R1,
+        512,
+    ),
+    (RecommendedCurve::Secp256k1, Nid::SECP256K1, 256),
 ];
+
+/// The curves that NIST SP 800-186, appendix H, allows and does not recommend: those of
+/// Brainpool "for interoperability reasons", and secp256k1 for "blockchain-related
+/// applications". The operator says which of them there are (`key_pairs.other_curves`).
+pub const APART: [RecommendedCurve; 4] = [
+    RecommendedCurve::Brainpoolp256r1,
+    RecommendedCurve::Brainpoolp384r1,
+    RecommendedCurve::Brainpoolp512r1,
+    RecommendedCurve::Secp256k1,
+];
+
+fn is_allowed_apart(curve: RecommendedCurve) -> bool {
+    APART.contains(&curve)
+}
 
 /// The curve of a new key: the one it is asked with, or the one of its
 /// length; and its length. `None` if this server has no such curve, or
@@ -148,7 +189,7 @@ pub(in crate::core) fn curve_for(
     length: Option<i32>,
 ) -> Option<(RecommendedCurve, i32)> {
     let known = CURVES.iter().find(|(known, _, bits)| {
-        (curve.is_some() || length.is_some())
+        (curve.is_some() || length.is_some() && !is_allowed_apart(*known))
             && curve.is_none_or(|curve| curve == *known)
             && length.is_none_or(|length| length == *bits)
     });
@@ -520,7 +561,8 @@ fn dsa_of_numbers(material: &KeyMaterial) -> Result<Dsa<Private>, Refusal> {
 fn group_of(curve: Enumerated<RecommendedCurve>) -> Result<EcGroup, Refusal> {
     let known = CURVES.iter().find(|(known, ..)| curve == *known);
     let (_, nid, _) = known.ok_or_else(|| {
-        let why = "this server has the curves P-256, P-384 and P-521";
+        let why = "this server has the curves P-224, P-256, P-384 and P-521, three of Brainpool \
+                   and secp256k1";
         refusal(ResultReason::FeatureNotSupported, why)
     })?;
     EcGroup::from_curve_name(*nid).map_err(failed)
@@ -635,11 +677,14 @@ pub(super) fn private_key(
             let dsa = key.dsa().map_err(failed)?;
             dsa_checked(&dsa, Some(dsa.priv_key()), "a DSA private key")?;
         }
+        // Any 32 bytes are one.
+        Id::ED25519 => {}
         // OpenSSL has checked it.
         _ if ml_kem::Set::of(&key).is_some() => {}
         _ => {
-            let why = "this server registers a private key of RSA, of DSA, of ML-KEM, or on the \
-                       curves P-256, P-384 and P-521";
+            let why = "this server registers a private key of RSA, of DSA, of Ed25519, of ML-KEM, \
+                       or on one of its curves: P-224, P-256, P-384 and P-521, three of Brainpool and \
+                       secp256k1";
             return Err(refusal(ResultReason::FeatureNotSupported, why));
         }
     }
@@ -742,6 +787,8 @@ pub(super) fn public_key(
             let ec = ec_of_point(curve.into(), &point_of(&ec)?)?;
             return PKey::from_ec_key(ec).map(Some).map_err(failed);
         }
+        // Whether it is a point of the curve is seen when a signature is verified.
+        Id::ED25519 => {}
         // OpenSSL has checked it.
         _ if ml_kem::Set::of(&key).is_some() => {}
         _ => return Ok(None),
@@ -776,7 +823,9 @@ pub(super) fn private_material(
             let der = rsa.private_key_to_der().map(Secret::new);
             KeyMaterial::Bytes(der.map_err(failed)?)
         }
-        (Id::RSA | Id::DSA | Id::EC, Some(KeyFormatType::Pkcs8)) => KeyMaterial::Bytes(pkcs8(key)?),
+        (Id::RSA | Id::DSA | Id::EC | Id::ED25519, Some(KeyFormatType::Pkcs8)) => {
+            KeyMaterial::Bytes(pkcs8(key)?)
+        }
         (Id::EC, Some(KeyFormatType::TransparentEcPrivateKey)) => {
             let curve = curve_of(key).ok_or_else(|| not_given(format))?;
             let ec = key.ec_key().map_err(failed)?;
@@ -837,7 +886,7 @@ pub(super) fn public_material<T: HasPublic>(
             let rsa = key.rsa().map_err(failed)?;
             bytes(rsa.public_key_to_der_pkcs1()).map_err(failed)?
         }
-        (Id::RSA | Id::DSA | Id::EC, Some(KeyFormatType::X509)) => {
+        (Id::RSA | Id::DSA | Id::EC | Id::ED25519, Some(KeyFormatType::X509)) => {
             bytes(key.public_key_to_der()).map_err(failed)?
         }
         (Id::EC, Some(KeyFormatType::TransparentEcPublicKey)) => {
@@ -921,6 +970,15 @@ mod tests {
             (EC, ec(Nid::X9_62_PRIME256V1)),
             (EC, ec(Nid::SECP384R1)),
             (EC, ec(Nid::SECP521R1)),
+            (EC, ec(Nid::SECP224R1)),
+            (EC, ec(Nid::BRAINPOOL_P256R1)),
+            (EC, ec(Nid::BRAINPOOL_P384R1)),
+            (EC, ec(Nid::BRAINPOOL_P512R1)),
+            (EC, ec(Nid::SECP256K1)),
+            (
+                CryptographicAlgorithm::Ed25519,
+                PKey::generate_ed25519().unwrap(),
+            ),
         ];
         for (algorithm, key) in keys {
             let of_private = formats(algorithm, true);
@@ -1014,11 +1072,11 @@ mod tests {
 
         // A curve this server does not read: a public key is kept as it
         // came, and a private key is refused.
-        let k256 = RecommendedCurve::Secp256k1;
+        let k256 = RecommendedCurve::Secp224k1;
         assert!(public(k256, point.clone()).unwrap().is_none());
         let refused = private(k256, &[1]);
         assert_eq!(reason(refused), ResultReason::FeatureNotSupported);
-        let other = ec(Nid::SECP256K1);
+        let other = ec(Nid::SECP224K1);
         let refused = private_key(
             KeyFormatType::Pkcs8.into(),
             &bytes(pkcs8(&other).unwrap().to_vec()),
@@ -1279,7 +1337,7 @@ mod tests {
 
     #[test]
     fn a_key_of_another_algorithm_is_not_registered() {
-        for key in [ec(Nid::SECP256K1), PKey::generate_ed25519().unwrap()] {
+        for key in [ec(Nid::SECP224K1), PKey::generate_ed448().unwrap()] {
             let der = key.private_key_to_pkcs8().unwrap();
             let refused = private_key(KeyFormatType::Pkcs8.into(), &bytes(der));
             assert_eq!(reason(refused), ResultReason::FeatureNotSupported);
@@ -1290,7 +1348,7 @@ mod tests {
         }
         // What the backend gives is the key of the object, or a failure
         // of the server: never an answer about the request.
-        let der = PKey::generate_ed25519().unwrap().private_key_to_pkcs8();
+        let der = PKey::generate_ed448().unwrap().private_key_to_pkcs8();
         for given in [der.unwrap(), b"noise".to_vec(), vec![0x30; MOST_DER + 1]] {
             assert_eq!(reason(of_the_backend(&given)), ResultReason::GeneralFailure);
         }

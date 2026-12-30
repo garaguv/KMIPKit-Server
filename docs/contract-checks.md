@@ -301,6 +301,7 @@ if it has them. Nothing looks at these:
 |---|---|---|
 | The call is declared with its methods, and the methods with it | 22 | `DerivesInNoWay` |
 | Each method that is declared gives the right key | 22 | `DerivesAnother`, `ExportsOtherBytes` |
+| A private key is on the curve that was asked for, for each that is declared | 12 | `MakesAnotherCurve` |
 | A mode of SP 800-108 has each function that it is declared with | 22 | `LacksADeclaredFunction` |
 | The same base and the same data give the same key | 22 | `DerivesAtRandom` |
 | The facts say the key that was asked for | 22 | `SaysAnotherDerivedKey` |

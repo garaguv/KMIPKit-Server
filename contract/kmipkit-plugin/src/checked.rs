@@ -5,7 +5,7 @@ use std::time::Instant;
 use kmipkit::Secret;
 use kmipkit::protocol::Enumerated;
 use kmipkit::protocol::attributes::CryptographicParameters;
-use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, Tag};
+use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, RecommendedCurve, Tag};
 
 use crate::backend::Backend;
 use crate::derive::{DeriveKey, DeriveMethod};
@@ -14,8 +14,8 @@ use crate::key_block::KeyBlockHeader;
 use crate::types::{
     AttributeChange, Call, Capabilities, Context, CreateKey, Created, Crypt, Crypted, Cursor,
     Decapsulate, Destroyed, Direction, Encapsulate, Encapsulated, Found, Health, ImportKey,
-    KeyFacts, KeyPage, KeyRef, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange, Step,
-    StreamRef, ToSign, UnwrapKey, Verified, Verify, VerifyMac, WrapForm, WrapKey, Wrapped,
+    KeyFacts, KeyPage, KeyRef, KeySpec, Mac, Maced, Material, ObjectId, Sign, Signed, StateChange,
+    Step, StreamRef, ToSign, UnwrapKey, Verified, Verify, VerifyMac, WrapForm, WrapKey, Wrapped,
 };
 
 /// Wraps a backend, and enforces the rules that do not depend on the
@@ -162,6 +162,24 @@ impl Checked {
         Ok(())
     }
 
+    /// A private key is on one of the three curves of always, or on one that the backend declares.
+    fn has_curve(&self, spec: &KeySpec) -> Result<(), BackendError> {
+        let always = [
+            RecommendedCurve::P256,
+            RecommendedCurve::P384,
+            RecommendedCurve::P521,
+        ];
+        match spec.curve.is_none_or(|curve| {
+            always.iter().any(|known| curve == *known) || self.capabilities.curves.contains(&curve)
+        }) {
+            true => Ok(()),
+            false => Err(BackendError::new(
+                ErrorKind::UnsupportedParameters,
+                "the backend does not declare this curve",
+            )),
+        }
+    }
+
     /// Whether the backend makes the MAC that is asked for, if it is of a block cipher.
     fn makes_mac(&self, parameters: &CryptographicParameters) -> Result<(), BackendError> {
         match parameters.block_cipher_mode.is_none()
@@ -297,6 +315,7 @@ impl Backend for Checked {
         self.declared(ctx, Call::ImportKey, "import_key")?;
         let bytes = req.material.bytes.len();
         self.fits(Call::ImportKey, bytes, ErrorKind::NoSpace, "the material")?;
+        self.has_curve(&req.spec)?;
         self.header_is_heard(req.header.as_ref())?;
         self.backend.import_key(ctx, req)
     }
@@ -402,6 +421,7 @@ impl Backend for Checked {
 
     fn create_key_pair(&self, ctx: &Context<'_>, req: &CreateKey) -> Result<Created, BackendError> {
         self.declared(ctx, Call::CreateKeyPair, "create_key_pair")?;
+        self.has_curve(&req.spec)?;
         self.header_is_heard(req.header.as_ref())?;
         self.backend.create_key_pair(ctx, req)
     }

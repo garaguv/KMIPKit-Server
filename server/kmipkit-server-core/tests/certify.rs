@@ -1064,3 +1064,53 @@ fn an_authority_is_of_one_tenant() {
     let failed = Err(ResultReason::GeneralFailure);
     assert_eq!(lab.certify_as(NEIGHBOUR, V, &ask), failed);
 }
+
+/// A key of Ed25519 is certified, and signs certificates: its signature names no hash. It does not
+/// encrypt, whatever the authority lets.
+#[test]
+fn a_key_of_ed25519_is_certified_and_certifies() {
+    let (lab, _) = certifying(Lab::declaring(|all| all.keeps.clear()), false);
+    let key = PKey::generate_ed25519().unwrap();
+    let mut asked = openssl::x509::X509Req::builder().unwrap();
+    asked.set_subject_name(&a_name(&[("CN", "app")])).unwrap();
+    asked.set_pubkey(&key).unwrap();
+    asked.sign(&key, MessageDigest::null()).unwrap();
+    let asked = of_request(asked.build().to_der().unwrap(), vec![]);
+    let id = lab.certify(&asked).unwrap();
+    assert!(lab.x509(&id).public_key().unwrap().public_eq(&key));
+
+    // The authority, whose private key the server has.
+    let (mut lab, above) = certifying(Lab::declaring(|all| all.keeps.clear()), false);
+    let key = PKey::generate_ed25519().unwrap();
+    let block = kmipkit::protocol::objects::KeyBlock::new(
+        KeyFormatType::Pkcs8,
+        key.private_key_to_pkcs8().unwrap(),
+    )
+    .cryptographic_algorithm(CryptographicAlgorithm::Ed25519)
+    .cryptographic_length(256);
+    let private = lab.register(
+        V,
+        &ManagedObject::PrivateKey(block),
+        vec![
+            Attribute::CryptographicUsageMask(CryptographicUsageMask::CERTIFICATE_SIGN),
+            Attribute::ActivationDate(COME),
+            Attribute::Extractable(false),
+        ],
+    );
+    let by = (Some(&above.certificate), &*above.key);
+    let issuing = a_certificate(&key, "issuing", true, by, (-10, 365));
+    let authority = &mut lab.settings.authorities[0];
+    authority.key = ObjectId(private.unwrap());
+    authority.certificate =
+        kmipkit_server_core::core::certify::Certificate::from_pem(&issuing.to_pem().unwrap())
+            .unwrap();
+    lab.restart();
+    let ask = a_request(&a_key(), &a_name(&[("CN", "app")]), vec![]);
+    let id = lab.certify(&of_request(ask.to_der().unwrap(), vec![]));
+    let made = lab.x509(&id.unwrap());
+    assert!(made.verify(&key).unwrap());
+    assert_eq!(made.signature_algorithm().object().to_string(), "ED25519");
+    let valid = kmipkit::spec::ValidityIndicator::Valid;
+    assert_eq!(lab.validate(V, &[&issuing, &made], &[], None), Ok(valid));
+    lab.settled();
+}

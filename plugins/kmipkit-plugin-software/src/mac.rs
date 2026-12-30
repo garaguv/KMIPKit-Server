@@ -1,4 +1,4 @@
-//! The MACs of the plugin: HMAC with SHA-2 (FIPS 198-1), and CMAC and CBC-MAC
+//! The MACs of the plugin: HMAC with SHA-2 and SHA-3 (FIPS 198-1), and CMAC and CBC-MAC
 //! with a key of a block cipher. OpenSSL computes them. Which ones there are, and why no other, is in
 //! `docs/plugin-software.md` and decisions 0034 and 0113.
 
@@ -17,11 +17,15 @@ use zeroize::Zeroizing;
 use crate::{cipher, error};
 
 /// The MACs that a key can be of, by the name KMIP gives each.
-pub(crate) const MACS: [CryptographicAlgorithm; 4] = [
+pub(crate) const MACS: [CryptographicAlgorithm; 8] = [
     CryptographicAlgorithm::HmacSha224,
     CryptographicAlgorithm::HmacSha256,
     CryptographicAlgorithm::HmacSha384,
     CryptographicAlgorithm::HmacSha512,
+    CryptographicAlgorithm::HmacSha3_224,
+    CryptographicAlgorithm::HmacSha3_256,
+    CryptographicAlgorithm::HmacSha3_384,
+    CryptographicAlgorithm::HmacSha3_512,
 ];
 
 /// The sizes of a key made for a MAC, in bits: whole bytes, from the
@@ -43,6 +47,10 @@ fn digest(mac: CryptographicAlgorithm) -> Option<&'static MdRef> {
         CryptographicAlgorithm::HmacSha256 => Some(Md::sha256()),
         CryptographicAlgorithm::HmacSha384 => Some(Md::sha384()),
         CryptographicAlgorithm::HmacSha512 => Some(Md::sha512()),
+        CryptographicAlgorithm::HmacSha3_224 => Some(Md::sha3_224()),
+        CryptographicAlgorithm::HmacSha3_256 => Some(Md::sha3_256()),
+        CryptographicAlgorithm::HmacSha3_384 => Some(Md::sha3_384()),
+        CryptographicAlgorithm::HmacSha3_512 => Some(Md::sha3_512()),
         _ => None,
     }
 }
